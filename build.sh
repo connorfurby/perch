@@ -14,7 +14,7 @@ min=14.0
 mkdir -p "$out"
 
 if [ "${1:-}" = test ]; then
-  swiftc -swift-version 5 Core/Models.swift Core/Board.swift Core/Limits.swift Core/Hooks.swift Tests/main.swift -o "$out/tests"
+  swiftc -swift-version 5 Core/Models.swift Core/Accounts.swift Core/Board.swift Core/Limits.swift Core/Hooks.swift Tests/main.swift -o "$out/tests"
   exec "$out/tests"
 fi
 
