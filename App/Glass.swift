@@ -88,6 +88,8 @@ final class Floating: NSPanel {
         contentView = host
         setFrame(NSRect(x: anchor.x, y: anchor.y - 600, width: width, height: 600), display: true)
         makeKeyAndOrderFront(nil)
+        // Otherwise the first text box grabs the keyboard.
+        DispatchQueue.main.async { self.makeFirstResponder(nil) }
         watch = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in MainActor.assumeIsolated { self?.dismiss() } }
     }
 

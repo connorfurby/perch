@@ -13,6 +13,11 @@ extension Agent {
     var mark: String { ["claude": "sparkle", "codex": "hexagon.fill", "grok": "bolt.fill"][rawValue]! }
 }
 
+extension Color {
+    /// A soft fill that still shows on glass, where faint black or white disappears.
+    static func wash(_ amount: Double) -> Color { .gray.opacity(amount) }
+}
+
 func level(_ used: Double, _ tint: Color) -> Color { used >= 90 ? .red : used >= 75 ? .orange : tint }
 
 struct Badge: View {
@@ -35,16 +40,19 @@ struct Ring: View {
     var agent: Agent
     var used: Double?
     var size: CGFloat = 46
+    /// The number in the middle instead of the mark, for when a name sits below.
+    var number = false
     var body: some View {
         let u = min(100, max(0, used ?? 0))
         ZStack {
-            Circle().stroke(.primary.opacity(0.12), lineWidth: size * 0.11)
+            Circle().stroke(Color.wash(0.28), lineWidth: size * 0.11)
             if u > 0 {
                 Circle().trim(from: 0, to: max(0.02, u / 100))
                     .stroke(level(u, agent.tint).gradient, style: StrokeStyle(lineWidth: size * 0.11, lineCap: .round))
                     .rotationEffect(.degrees(-90))
             }
-            Image(systemName: agent.mark).font(.system(size: size * 0.32, weight: .semibold)).foregroundStyle(agent.tint)
+            if number { Text("\(Int(u.rounded()))").font(.system(size: size * 0.34, weight: .bold, design: .rounded)).monospacedDigit() }
+            else { Image(systemName: agent.mark).font(.system(size: size * 0.32, weight: .semibold)).foregroundStyle(agent.tint) }
         }
         .padding(size * 0.055)
         .frame(width: size, height: size)
@@ -60,7 +68,7 @@ struct Bar: View {
         let used = min(100, max(0, limit.now()))
         GeometryReader { g in
             ZStack(alignment: .leading) {
-                Capsule().fill(.primary.opacity(0.12))
+                Capsule().fill(Color.wash(0.28))
                 Capsule().fill(level(used, tint).gradient).frame(width: used == 0 ? 0 : max(5, g.size.width * used / 100))
             }
         }

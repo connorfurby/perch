@@ -19,6 +19,22 @@ grep -q '"title":"Say hello"' ~/.perch/status.json
 ps -o rss=,%cpu=,time= -p "$(cat ~/.perch/pid)" | awk '{print "Memory " int($1/1024) " MB, CPU " $2 "%, total " $3}'
 screencapture -x build/pictures/real.png || true
 echo "Widget: $(pluginkit -m -i com.connorfurby.perch.widget -v || true)"
+# Press the real buttons: Connect has to reach Claude Code's settings, then open settings.
+cat > build/click.swift <<'S'
+import CoreGraphics
+import Foundation
+let p = CGPoint(x: Double(CommandLine.arguments[1])!, y: Double(CommandLine.arguments[2])!)
+for t in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
+    CGEvent(mouseEventSource: nil, mouseType: t, mouseCursorPosition: p, mouseButton: .left)?.post(tap: .cghidEventTap)
+    usleep(120_000)
+}
+S
+swiftc build/click.swift -o build/click
+build/click 893 173; sleep 1
+screencapture -x build/pictures/connected.png
+grep -q '/.perch/hook.sh claude claude' ~/.claude/settings.json && echo "Clicked: Connect works"
+build/click 923 55; sleep 1
+screencapture -x build/pictures/clicked.png
 # The widget runs locked down. A tiny app with the same limits must read Perch's file and
 # nothing else, or the widget would be blank.
 box=build/Box.app/Contents

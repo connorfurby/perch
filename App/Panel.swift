@@ -136,7 +136,7 @@ private struct Row: View {
                             .font(.system(size: 11, design: s.phase == .approval ? .monospaced : .default))
                             .lineLimit(3).multilineTextAlignment(.leading)
                             .padding(.horizontal, 8).padding(.vertical, 5)
-                            .background(.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .background(Color.wash(0.15), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                             .padding(.top, 5)
                     }
                 }
@@ -147,7 +147,7 @@ private struct Row: View {
                 }
             }
             .padding(.horizontal, 10).padding(.vertical, 7)
-            .background(.primary.opacity(over ? 0.09 : 0), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .background(Color.wash(over ? 0.2 : 0), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -169,7 +169,7 @@ private struct Tile: View {
 
     var body: some View {
         Button { Opener.website(account); close() } label: {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 10) {
                     Ring(agent: usage.agent, used: usage.tightest?.now())
                     VStack(alignment: .leading, spacing: 0) {
@@ -180,14 +180,24 @@ private struct Tile: View {
                     }
                     Spacer(minLength: 0)
                 }
-                ForEach(usage.limits.prefix(4)) { LimitRow(limit: $0, tint: usage.agent.tint) }
+                VStack(spacing: 3) {
+                    ForEach(usage.limits.prefix(4)) { l in
+                        HStack(spacing: 5) {
+                            Text(l.name).foregroundStyle(.secondary)
+                            Spacer(minLength: 2)
+                            Text("\(Int(l.now().rounded()))%").fontWeight(.semibold)
+                            if let r = l.resets, r > Date() { Text(short(r.timeIntervalSinceNow)).foregroundStyle(.secondary).frame(minWidth: 40, alignment: .trailing) }
+                        }
+                        .font(.system(size: 11)).monospacedDigit().lineLimit(1)
+                    }
+                }
                 if let n = usage.note {
                     Text(usage.updated.map { "\(n). From \(short(Date().timeIntervalSince($0))) ago" } ?? n)
                         .font(.system(size: 11)).foregroundStyle(.secondary).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
             }
-            .padding(14)
+            .padding(12)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .contentShape(Rectangle())
         }
@@ -258,7 +268,7 @@ private struct Settings: View {
                 }
             } label: {
                 HStack(spacing: 10) {
-                    Image(systemName: "plus").font(.system(size: 12, weight: .bold)).frame(width: 28, height: 28).background(.primary.opacity(0.1), in: Circle())
+                    Image(systemName: "plus").font(.system(size: 12, weight: .bold)).frame(width: 28, height: 28).background(Color.wash(0.22), in: Circle())
                     Text("Add account").fontWeight(.medium)
                     Spacer()
                 }
@@ -316,7 +326,7 @@ private struct AccountRow: View {
             .buttonStyle(.plain)
             if shown { details(email).padding(.leading, 48).padding(.trailing, 12).padding(.top, 4).padding(.bottom, 12) }
         }
-        .background(.primary.opacity(shown ? 0.06 : 0), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(Color.wash(shown ? 0.14 : 0), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
     private func details(_ email: String?) -> some View {
@@ -324,7 +334,7 @@ private struct AccountRow: View {
             line("Name") {
                 TextField("Name", text: Binding(get: { account.name }, set: { v in model.change(account.id) { $0.name = v } }))
                     .textFieldStyle(.plain).padding(.horizontal, 8).padding(.vertical, 4)
-                    .background(.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .background(Color.wash(0.18), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             }
             line("Browser") {
                 Picker("Browser", selection: Binding(get: { account.browser?.id ?? "" }, set: { v in

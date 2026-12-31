@@ -56,15 +56,15 @@ struct WidgetBody: View {
     /// Up to four accounts, each by its fullest limit.
     private func rings(_ s: Status, _ side: CGFloat) -> some View {
         let all = Array(s.usage.filter { !$0.limits.isEmpty }.prefix(4))
-        return Grid(horizontalSpacing: 14, verticalSpacing: 6) {
+        return Grid(horizontalSpacing: 8, verticalSpacing: 6) {
             ForEach(Array(stride(from: 0, to: all.count, by: 2)), id: \.self) { i in
                 GridRow {
                     ForEach(all[i..<min(i + 2, all.count)]) { u in
                         VStack(spacing: 1) {
-                            Ring(agent: u.agent, used: u.tightest?.now(), size: side - 6)
-                            Text("\(Int((u.tightest?.now() ?? 0).rounded()))%").font(.system(size: 11, weight: .semibold)).monospacedDigit()
+                            Ring(agent: u.agent, used: u.tightest?.now(), size: side - 4, number: true)
+                            Text(u.name).font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary).lineLimit(1)
                         }
-                        .frame(width: side)
+                        .frame(width: side + 8)
                     }
                 }
             }
