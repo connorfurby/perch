@@ -1,0 +1,65 @@
+# Builds Perch on macOS 26, runs that same build on macOS 15, and puts it on a release.
+# Mac minutes on a private repo count ten times, so words alone don't start it.
+name: Build
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: build
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 15
+    env:
+      BUILD: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - name: Test and build
+        run: |
+          bash build.sh test > test.log 2>&1 & tests=$!
+          bash build.sh
+          wait $tests && cat test.log || { cat test.log; exit 1; }
+      - run: bash Tests/smoke.sh
+      - run: bash Tests/pictures.sh
+      - name: Pack
+        run: cd build && ditto -c -k --keepParent Perch.app Perch.zip && ditto -c -k --norsrc --keepParent pictures pictures.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: perch
+          path: |
+            build/Perch.zip
+            build/pictures.zip
+          retention-days: 3
+  older:
+    needs: build
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@v4
+        with: { name: perch, path: build }
+      - run: ditto -x -k build/Perch.zip build && bash Tests/smoke.sh && bash Tests/pictures.sh
+      - run: cd build && mv pictures older && ditto -c -k --norsrc --keepParent older older.zip
+      - uses: actions/upload-artifact@v4
+        with: { name: older, path: build/older.zip, retention-days: 3 }
+  release:
+    needs: [build, older]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: files, merge-multiple: true }
+      - run: |
+          gh release view latest >/dev/null 2>&1 || gh release create latest --target "$GITHUB_SHA" --title "Perch for Mac" --notes "The newest build. How to install it is in the README."
+          gh release upload latest files/*.zip --clobber

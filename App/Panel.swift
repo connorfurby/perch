@@ -1,0 +1,363 @@
+import SwiftUI
+
+struct Panel: View {
+    @ObservedObject var model: Model
+    var room: CGFloat = 2000
+    @State var settings = false
+    /// The account whose details are open in settings.
+    @State var open: String?
+    var resize: (CGFloat) -> Void = { _ in }
+    var close: () -> Void = {}
+
+    var body: some View {
+        ScrollView(.vertical) {
+            GlassGroup {
+                VStack(spacing: 10) {
+                    header
+                    if let t = model.trouble { Notice(text: t) { model.trouble = nil } }
+                    if settings { Settings(model: model, open: $open, close: close) } else { main }
+                }
+            }
+            .frame(width: 340)
+            .padding(.horizontal, Floating.edge)
+            .padding(.top, 6).padding(.bottom, 24)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { resize($0) }
+        }
+        .scrollIndicators(.never)
+        .scrollBounceBehavior(.basedOnSize)
+        .font(.system(size: 13))
+    }
+
+    private var header: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 7) {
+                if settings { Text("Settings") } else {
+                    if !model.status.needsYou.isEmpty { Image(systemName: "hand.raised.fill").foregroundStyle(.orange) }
+                    Text(model.status.summary)
+                }
+            }
+            .font(.system(size: 14, weight: .semibold))
+            .padding(.horizontal, 16).frame(height: 38)
+            .glass(19)
+            Spacer()
+            if !settings {
+                Menu {
+                    ForEach(model.shown) { a in Button("\(a.agent.tool)\(a.name == a.agent.name ? "" : ", \(a.name)")") { Opener.newChat(a); close() } }
+                } label: { RoundIcon("plus") }
+                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                    .glass(19, press: true)
+                    .help("New chat").accessibilityLabel("New chat")
+            }
+            Button { settings.toggle() } label: { RoundIcon(settings ? "xmark" : "gearshape.fill") }
+                .buttonStyle(.plain)
+                .glass(19, press: true)
+                .help(settings ? "Close settings" : "Settings").accessibilityLabel(settings ? "Close settings" : "Settings")
+        }
+    }
+
+    @ViewBuilder private var main: some View {
+        let s = model.status
+        let missing = model.shown.filter { !model.connected.contains($0.id) }
+        if !missing.isEmpty { Connect(model: model, missing: missing) }
+        if model.shown.isEmpty {
+            Hint("Perch watches Claude Code, Codex and Grok Build. Add an account in settings to begin.")
+        }
+        if !s.needsYou.isEmpty { Card(tint: .orange.opacity(0.22)) { rows(s.needsYou, 6) } }
+        let rest = s.list(.working) + s.list(.done)
+        if !rest.isEmpty || !s.list(.recent).isEmpty {
+            Card {
+                rows(rest, 7)
+                if !s.list(.recent).isEmpty {
+                    if !rest.isEmpty { Divider().padding(.horizontal, 12).padding(.vertical, 4) }
+                    rows(s.list(.recent), 3)
+                }
+            }
+        }
+        if s.sessions.isEmpty, missing.isEmpty, !model.shown.isEmpty { Hint("Nothing running. Press + to start a chat.") }
+        let all = s.usage
+        VStack(spacing: 10) {
+            ForEach(Array(stride(from: 0, to: all.count, by: 2)), id: \.self) { i in
+                HStack(spacing: 10) {
+                    ForEach(all[i..<min(i + 2, all.count)]) { u in Tile(usage: u, account: model.account(u.account, u.agent), model: model, close: close) }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func rows(_ list: [Session], _ most: Int) -> some View {
+        ForEach(list.prefix(most)) { Row(session: $0, model: model, close: close) }
+        if list.count > most { Text("and \(list.count - most) more").font(.system(size: 11)).foregroundStyle(.secondary).padding(.leading, 48).padding(.vertical, 4) }
+    }
+}
+
+private struct RoundIcon: View {
+    var name: String
+    init(_ name: String) { self.name = name }
+    var body: some View { Image(systemName: name).font(.system(size: 14, weight: .semibold)).frame(width: 38, height: 38).contentShape(Circle()) }
+}
+
+private struct Card<Content: View>: View {
+    var tint: Color?
+    @ViewBuilder var content: Content
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) { content }
+            .padding(6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .glass(24, tint: tint)
+    }
+}
+
+private struct Hint: View {
+    var text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        Text(text).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            .padding(16).frame(maxWidth: .infinity, alignment: .leading).glass(24)
+    }
+}
+
+private struct Row: View {
+    var session: Session
+    var model: Model
+    var close: () -> Void
+    @State private var over = false
+
+    var body: some View {
+        let s = session, needs = s.phase.needsYou, quiet = s.phase == .recent
+        Button { model.open(s.id); close() } label: {
+            HStack(alignment: needs ? .top : .center, spacing: 10) {
+                Badge(agent: s.agent, size: 28).opacity(quiet ? 0.55 : 1)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(s.heading).fontWeight(needs ? .semibold : .medium).lineLimit(1).opacity(quiet ? 0.7 : 1)
+                    Text(needs ? "\(s.phase.label) · \(s.place)" : s.phase == .done ? "Your turn · \(s.place)" : s.place)
+                        .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                    if needs, !s.detail.isEmpty {
+                        Text(s.detail)
+                            .font(.system(size: 11, design: s.phase == .approval ? .monospaced : .default))
+                            .lineLimit(3).multilineTextAlignment(.leading)
+                            .padding(.horizontal, 8).padding(.vertical, 5)
+                            .background(.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .padding(.top, 5)
+                    }
+                }
+                Spacer(minLength: 4)
+                VStack(alignment: .trailing, spacing: 3) {
+                    if s.phase == .working { ProgressView().controlSize(.mini).accessibilityLabel("Working") }
+                    else { Text(short(Date().timeIntervalSince(s.since))).font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary) }
+                }
+            }
+            .padding(.horizontal, 10).padding(.vertical, 7)
+            .background(.primary.opacity(over ? 0.09 : 0), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { over = $0 }
+        .contextMenu {
+            Button(quiet ? "Resume Chat" : "Open Chat") { model.open(s.id); close() }
+            if !s.cwd.isEmpty { Button("Show Folder") { NSWorkspace.shared.open(URL(fileURLWithPath: s.cwd)) } }
+            if !quiet { Button(needs ? "Already Handled" : "Hide") { model.dismiss(s) } }
+        }
+    }
+}
+
+/// One account's limits. Clicking it opens that account's website in its own browser.
+private struct Tile: View {
+    var usage: Usage
+    var account: Account
+    var model: Model
+    var close: () -> Void
+
+    var body: some View {
+        Button { Opener.website(account); close() } label: {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) {
+                    Ring(agent: usage.agent, used: usage.tightest?.now())
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(usage.name).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                        if let t = usage.tightest {
+                            Text("\(Int(t.now().rounded()))%").font(.system(size: 20, weight: .semibold, design: .rounded)).monospacedDigit()
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                ForEach(usage.limits.prefix(4)) { LimitRow(limit: $0, tint: usage.agent.tint) }
+                if let n = usage.note {
+                    Text(usage.updated.map { "\(n). From \(short(Date().timeIntervalSince($0))) ago" } ?? n)
+                        .font(.system(size: 11)).foregroundStyle(.secondary).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .glass(24, press: true)
+        .help("Open \(usage.agent.name)\(account.browser.map { " in \($0.label)" } ?? "")")
+        .contextMenu {
+            Button("Open Website") { Opener.website(account); close() }
+            Button("New Chat") { Opener.newChat(account); close() }
+            Button("Sign In Again") { Opener.signIn(account); close() }
+        }
+    }
+}
+
+private struct Notice: View {
+    var text: String
+    var close: () -> Void
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Text(text).font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button(action: close) { Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).frame(width: 18, height: 18).contentShape(Rectangle()) }.buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("Dismiss")
+        }
+        .padding(14)
+        .glass(20, tint: .orange.opacity(0.22))
+    }
+}
+
+private struct Connect: View {
+    var model: Model
+    var missing: [Account]
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Connect to see live chats").font(.system(size: 14, weight: .semibold))
+                Text("Perch adds a small hook to each tool's settings. It only listens, and you can remove it any time.")
+                    .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(missing) { a in
+                HStack(spacing: 10) {
+                    Badge(agent: a.agent)
+                    Text(a.name == a.agent.name ? a.agent.tool : "\(a.agent.tool), \(a.name)").lineLimit(1)
+                    Spacer()
+                    Button("Connect") { model.connect(a, true) }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.small)
+                }
+            }
+        }
+        .padding(16)
+        .glass(24)
+    }
+}
+
+private struct Settings: View {
+    @ObservedObject var model: Model
+    @Binding var open: String?
+    var close: () -> Void
+
+    var body: some View {
+        Card {
+            ForEach(model.shown) { a in
+                AccountRow(model: model, account: a, open: $open, close: close)
+            }
+            Menu {
+                ForEach(Agent.allCases, id: \.self) { a in Button(a.name) { open = model.add(a) } }
+                let gone = model.accounts.filter(\.hidden)
+                if !gone.isEmpty {
+                    Section("Removed") { ForEach(gone) { a in Button("\(a.name) (\(a.agent.name))") { model.bringBack(a) } } }
+                }
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "plus").font(.system(size: 12, weight: .bold)).frame(width: 28, height: 28).background(.primary.opacity(0.1), in: Circle())
+                    Text("Add account").fontWeight(.medium)
+                    Spacer()
+                }
+                .padding(.horizontal, 10).padding(.vertical, 7).contentShape(Rectangle())
+            }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+        }
+        VStack(spacing: 12) {
+            toggle("Tell me when I'm needed", "Approvals, questions and errors", $model.notify)
+            toggle("Tell me when a chat finishes", nil, $model.notifyDone)
+            toggle("Open at login", nil, $model.atLogin)
+            toggle("Send to my iPhone", "Through iCloud, for the Scriptable widget", $model.phone)
+        }
+        .padding(16)
+        .glass(24)
+        Button { NSApp.terminate(nil) } label: { Text("Quit Perch").fontWeight(.medium).frame(maxWidth: .infinity).frame(height: 38).contentShape(Capsule()) }
+            .buttonStyle(.plain)
+            .glass(19, press: true)
+    }
+
+    private func toggle(_ name: String, _ more: String?, _ on: Binding<Bool>) -> some View {
+        Toggle(isOn: on) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(name)
+                if let more { Text(more).font(.system(size: 11)).foregroundStyle(.secondary) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .toggleStyle(.switch).controlSize(.mini)
+    }
+}
+
+private struct AccountRow: View {
+    @ObservedObject var model: Model
+    var account: Account
+    @Binding var open: String?
+    var close: () -> Void
+
+    var body: some View {
+        let shown = open == account.id, email = model.emails[account.id]
+        VStack(alignment: .leading, spacing: 0) {
+            Button { open = shown ? nil : account.id } label: {
+                HStack(spacing: 10) {
+                    Badge(agent: account.agent, size: 28)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(account.name).fontWeight(.medium).lineLimit(1)
+                        Text([email ?? "Not signed in", account.browser?.label].compactMap { $0 }.joined(separator: " · "))
+                            .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    }
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold)).foregroundStyle(.secondary).rotationEffect(.degrees(shown ? 90 : 0))
+                }
+                .padding(.horizontal, 10).padding(.vertical, 7).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if shown { details(email).padding(.leading, 48).padding(.trailing, 12).padding(.top, 4).padding(.bottom, 12) }
+        }
+        .background(.primary.opacity(shown ? 0.06 : 0), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private func details(_ email: String?) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            line("Name") {
+                TextField("Name", text: Binding(get: { account.name }, set: { v in model.change(account.id) { $0.name = v } }))
+                    .textFieldStyle(.plain).padding(.horizontal, 8).padding(.vertical, 4)
+                    .background(.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            }
+            line("Browser") {
+                Picker("Browser", selection: Binding(get: { account.browser?.id ?? "" }, set: { v in
+                    model.change(account.id) { a in a.browser = model.browsers.first { $0.id == v }; a.browserPicked = true }
+                })) {
+                    Text("Mac's default").tag("")
+                    ForEach(model.browsers) { b in Text(b.email.map { "\(b.label) (\($0))" } ?? b.label).tag(b.id) }
+                    if let b = account.browser, !model.browsers.contains(where: { $0.id == b.id }) { Text("\(b.label), missing").tag(b.id) }
+                }
+                .labelsHidden()
+            }
+            line("Live chats") {
+                Toggle("Live chats", isOn: Binding(get: { model.connected.contains(account.id) }, set: { model.connect(account, $0) }))
+                    .labelsHidden().toggleStyle(.switch).controlSize(.mini).frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            HStack(spacing: 8) {
+                if email == nil {
+                    Button("Sign In") { Opener.signIn(account); close() }.buttonStyle(.borderedProminent)
+                } else {
+                    Button("Website") { Opener.website(account); close() }
+                    Button("Sign In Again") { Opener.signIn(account); close() }
+                }
+                Spacer()
+                Button("Remove") { open = nil; model.remove(account) }.help("Takes it off this list. The sign-in and chats stay on your Mac.")
+            }
+            .buttonBorderShape(.capsule).controlSize(.small)
+        }
+    }
+
+    private func line(_ name: String, @ViewBuilder _ control: () -> some View) -> some View {
+        HStack(spacing: 8) {
+            Text(name).font(.system(size: 12)).foregroundStyle(.secondary).frame(width: 64, alignment: .leading)
+            control()
+        }
+    }
+}
