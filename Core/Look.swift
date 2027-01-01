@@ -43,6 +43,8 @@ struct Badge: View {
 
 /// A gauge around the agent's mark, like the battery widget.
 struct Ring: View {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.widgetRenderingMode) private var mode
     var agent: Agent
     var used: Double?
     var size: CGFloat = 46
@@ -58,7 +60,10 @@ struct Ring: View {
                     .rotationEffect(.degrees(-90))
             }
             if number { Text("\(Int(u.rounded()))").font(.system(size: size * 0.34, weight: .bold, design: .rounded)).monospacedDigit() }
-            else { Logo(agent: agent).fill(agent == .claude ? agent.tint : .primary).frame(width: size * 0.44, height: size * 0.44) }
+            else { Logo(agent: agent)
+                // Plain black or white: glass fades the system's own text colour.
+                .fill(mode != .fullColor ? Color.primary : agent == .claude ? agent.tile : scheme == .dark ? .white : .black)
+                .frame(width: size * 0.44, height: size * 0.44) }
         }
         .padding(size * 0.055)
         .frame(width: size, height: size)

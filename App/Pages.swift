@@ -68,7 +68,7 @@ struct Projects: View {
         return VStack(alignment: .leading, spacing: 0) {
             Button { open = shown ? "" : p.id } label: {
                 HStack(spacing: 10) {
-                    HStack(spacing: -9) { ForEach(agents, id: \.self) { Badge(agent: $0, size: 24) } }
+                    HStack(spacing: 4) { ForEach(agents, id: \.self) { Badge(agent: $0, size: 24) } }
                     VStack(alignment: .leading, spacing: 1) {
                         Text(p.name).fontWeight(.medium).lineLimit(1)
                         Text([needs > 0 ? "\(needs) waiting" : nil, working > 0 ? "\(working) working" : nil,
