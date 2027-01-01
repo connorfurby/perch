@@ -37,6 +37,8 @@ minutes.
   Codex hides its own prompt while Perch waits, so Perch steps aside when you are in that
   window. Short requests also have buttons in the notification. Plans, questions and very long
   requests are answered in the chat. Turn it off with "Approve from Perch" in settings.
+- **Cloud chats.** Claude Code chats that run on claude.ai/code or were started on your phone
+  show with a small cloud. Clicking one opens it in that account's browser. Answer those there.
 - **Projects.** Chats grouped by project across all your accounts and tools. Copies and
   worktrees of one repository count as one project. Join puts any two together by hand. It
   warns you when two agents work in the same folder.
@@ -93,6 +95,10 @@ if told to. An account in Perch is one of those folders:
   Perch also reads the chat files each
   tool writes (`Core/Live.swift` and `App/Watch.swift`), so chats show up without hooks. Hooks
   are still what makes approvals and questions reliable.
+- **Cloud chats** come from `https://api.anthropic.com/v1/code/sessions`, the list
+  `claude --teleport` shows, with each account's own sign-in. Perch only reads it, about once a
+  minute. `Core/Cloud.swift` reads the answer. It isn't a published API, so if it changes,
+  "Copy Report" in settings shows the new field names.
 - **Projects and time** are kept in `~/.perch/book.json`, only on this Mac: 30 days of projects
   and 60 days of hours. `Core/Projects.swift` works out which project a folder is in by reading
   its `.git` folder, so macOS may ask to let Perch into Documents or the Desktop.
@@ -107,7 +113,7 @@ if told to. An account in Perch is one of those folders:
 
 ## What it can't see
 
-- Chats on the ChatGPT, Claude and Grok websites and phone apps, and cloud tasks. None of them
-  tells other apps what is running.
+- Ordinary chats on the ChatGPT, Claude and Grok websites and phone apps, and ChatGPT's cloud
+  tasks. Only Claude Code's cloud chats can be listed.
 - Grok Build has no way for another app to approve something, so it gets no buttons. If a chat
   says "Needs approval" after you answered it, right-click it for "Already Handled".

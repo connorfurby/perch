@@ -4,6 +4,10 @@ import AppKit
 @MainActor
 enum Opener {
     static func open(_ s: Session, _ account: Account) {
+        if s.isCloud {
+            if safe(s.id) { website(account, "https://claude.ai/code/" + s.id) }
+            return
+        }
         if Processes.alive(s.pid), let app = Processes.app(of: s.pid) {
             switch app.bundleIdentifier ?? "" {
             case "com.apple.Terminal": tab(s, terminal, app)
@@ -154,9 +158,10 @@ enum Opener {
         return dir.path
     }
 
-    static func website(_ a: Account) {
-        guard let b = a.browser else { NSWorkspace.shared.open(URL(string: a.site)!); return }
-        Task { _ = await Processes.run("/usr/bin/open", b.arguments(a.site)) }
+    static func website(_ a: Account, _ page: String? = nil) {
+        let page = page ?? a.site
+        guard let b = a.browser else { NSWorkspace.shared.open(URL(string: page)!); return }
+        Task { _ = await Processes.run("/usr/bin/open", b.arguments(page)) }
     }
 }
 

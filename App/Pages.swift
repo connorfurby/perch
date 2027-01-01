@@ -19,7 +19,7 @@ struct Composer: View {
             HStack(spacing: 8) {
                 Picker("Project", selection: c.project) {
                     Text("No project").tag("")
-                    ForEach(model.projects) { Text($0.name).tag($0.id) }
+                    ForEach(model.projects.filter { !$0.root.isEmpty }) { Text($0.name).tag($0.id) }
                 }
                 Picker("Account", selection: c.account) {
                     Text(model.best().map { "Most left: \($0.name)" } ?? "Any account").tag("")
@@ -56,7 +56,7 @@ struct Projects: View {
 
     var body: some View {
         let all = model.projects
-        if all.isEmpty { Hint("Projects appear here as your agents work in them. The same repository counts as one project, whichever account or tool is using it.") }
+        if all.isEmpty { Hint("A project is a Git repository your agents work in, on this Mac or in Claude Code's cloud. The same repository counts as one project, whichever account or tool is using it.") }
         else {
             Card { ForEach(all.prefix(12)) { p in row(p, open ?? all[0].id == p.id) } }
         }
@@ -94,8 +94,12 @@ struct Projects: View {
                     }
                 }
                 HStack(spacing: 8) {
-                    Button("New Chat") { start(p.id) }
-                    Button("Folder") { NSWorkspace.shared.open(URL(fileURLWithPath: p.root)) }
+                    if p.root.isEmpty {
+                        Button("New Cloud Chat") { if let a = model.shown.first(where: { p.accounts.contains($0.id) && $0.agent == .claude }) { Opener.website(a, "https://claude.ai/code"); close() } }
+                    } else {
+                        Button("New Chat") { start(p.id) }
+                        Button("Folder") { NSWorkspace.shared.open(URL(fileURLWithPath: p.root)) }
+                    }
                     Spacer()
                     Menu("Join") {
                         Text("Show as part of")
@@ -120,7 +124,7 @@ struct Today: View {
     var body: some View {
         let d = model.book.days[Book.day(Date())] ?? Day()
         let week = (0..<7).reduce(0.0) { $0 + (model.book.days[Book.day(Date().addingTimeInterval(Double(-$1) * 86400))]?.total ?? 0) }
-        if week < 1 { Hint("Once your agents have worked for a few minutes, this shows how long, when, and on what.") }
+        if week < 1 { Hint("This counts from now on, while Perch is open. Once an agent has worked for a minute, you'll see how long, when, and on what.") }
         else {
             VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {

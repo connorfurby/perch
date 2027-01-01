@@ -85,6 +85,25 @@ book.note(w1, Place(key: "/other", name: "other", root: "/other"), working: 1, a
 check(book.projects.count == 1 && book.projects[p1.key]!.minutes == 6 && book.key("/other") == p1.key, "projects joined by hand")
 book.split(p1.key); check(book.key("/other") == "/other", "and separated")
 
+var loose = Book(); loose.note(w1, Place(key: "/x/create-a-task", name: "create-a-task", root: "/x/create-a-task", repo: false), working: 2, at: at(0), utc)
+check(loose.projects.isEmpty && loose.days.values.first?.total == 2, "a loose folder isn't a project, but its time counts")
+
+// Cloud chats
+let noon = ISO8601DateFormatter().date(from: "2027-01-01T20:50:00Z")!
+func cloud(_ s: String) -> CloudChat? { CloudChat(obj(s), now: noon) }
+let run = cloud(#"{"id":"session_1","title":"Tracker","session_status":"SESSION_STATUS_RUNNING","updated_at":"2027-01-01T20:48:15.141025Z","task_summary":"Reading","environment_kind":"anthropic_cloud","status_bucket":"SESSION_STATUS_BUCKET_WORKING","session_context":{"sources":[{"git_repository":{"url":"https://github.com/Me/Site"}}]},"external_metadata":{"current_branches":{"":"claude/x"}}}"#)!
+check(run.phase == .working && run.activity == "Reading" && run.repo == "github.com/me/site" && run.branch == "claude/x", "a running cloud chat")
+check(run.place?.key == p1.key, "belongs to the same project as the copy on this Mac")
+check(cloud(#"{"id":"cse_2","worker_status":"requires_action","updated_at":"2027-01-01T20:48:15Z","config":{"sources":[{"type":"git_repository","url":"https://github.com/me/site"}]}}"#).map { $0.phase == .question && $0.id == "session_2" && $0.repo == p1.key } == true, "the other spelling, waiting for you")
+check(cloud(#"{"id":"s3","session_status":"SESSION_STATUS_IDLE","status_bucket":"SESSION_STATUS_BUCKET_BLOCKED","updated_at":"2027-01-01T20:00:00Z","post_turn_summary":{"needs_action":"Run the migration"}}"#)?.detail == "Run the migration", "what it needs from you")
+check(cloud(#"{"id":"s4","session_status":"SESSION_STATUS_IDLE","updated_at":"2026-12-20T20:00:00Z"}"#) == nil && cloud(#"{"id":"s5","status":"archived"}"#) == nil && cloud(#"{"id":"../x","status":"running"}"#) == nil, "old, archived and odd ones are left out")
+b = Board(); b.cloud([run], account: "claude-2", now: noon)
+check(b.sessions["session_1"]?.isCloud == true && b.sessions["session_1"]?.folder == "site", "it reaches the list")
+b.sweep(at: noon.addingTimeInterval(86400)) { _ in false }; check(b.sessions["session_1"]?.phase == .working, "having no program here doesn't close it")
+var ends2 = run; ends2.phase = .done; ends2.at = noon.addingTimeInterval(-50); b.cloud([ends2], account: "claude-2", now: noon)
+check(b.sessions["session_1"]?.phase == .done && b.sessions["session_1"]?.since == noon, "finishing counts as news")
+b.cloud([], account: "claude-2", now: noon); check(b.sessions.isEmpty, "and it leaves when the list drops it")
+
 // Forecasts
 let fast = Limit(name: "Session", used: 80, resets: at(3 * 3600)), slow = Limit(name: "Session", used: 20, resets: at(3600))
 check(abs(fast.runsOut(at(0))!.timeIntervalSince(at(1800))) < 1 && slow.runsOut(at(0)) == nil, "warns only when it will run out early")

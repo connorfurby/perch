@@ -167,8 +167,11 @@ struct Row: View {
                 Badge(agent: s.agent, size: 28).opacity(quiet ? 0.55 : 1)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(s.heading).fontWeight(needs ? .semibold : .medium).lineLimit(1).opacity(quiet ? 0.7 : 1)
+                    HStack(spacing: 4) {
+                    if s.isCloud { Image(systemName: "cloud.fill").font(.system(size: 9)).foregroundStyle(.secondary).accessibilityLabel("In the cloud") }
                     Text(needs ? "\(s.phase.label) · \(s.place)" : s.phase == .done ? "Your turn · \(s.place)" : s.activity.map { "\($0) · \(s.folder)" } ?? s.place)
                         .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                    }
                     if needs, !s.detail.isEmpty, asks.isEmpty {
                         Text(s.detail)
                             .font(.system(size: 11, design: s.phase == .approval ? .monospaced : .default))
@@ -192,7 +195,7 @@ struct Row: View {
         .onHover { over = $0 }
         ForEach(asks) { a in Request(ask: a, model: model).padding(.leading, 48).padding(.trailing, 10).padding(.bottom, 8) }
         // Out of room here, so offer the account with the most left.
-        if s.hitLimit, let a = model.best(besides: s.account) {
+        if s.hitLimit, !s.isCloud, let a = model.best(besides: s.account) {
             Button("Continue in \(a.name)") { model.handOff(s, to: a); close() }
                 .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.small)
                 .padding(.leading, 48).padding(.bottom, 8)
@@ -200,10 +203,10 @@ struct Row: View {
         }
         .contextMenu {
             Button(quiet ? "Resume Chat" : "Open Chat") { model.open(s.id); close() }
-            Menu("Continue With") {
+            if !s.isCloud { Menu("Continue With") {
                 ForEach(model.byRoom.filter { $0.id != s.account }) { a in Button(model.menuName(a)) { model.handOff(s, to: a); close() } }
-            }
-            if !s.cwd.isEmpty { Button("Show Folder") { NSWorkspace.shared.open(URL(fileURLWithPath: s.cwd)) } }
+            } }
+            if !s.cwd.isEmpty, !s.isCloud { Button("Show Folder") { NSWorkspace.shared.open(URL(fileURLWithPath: s.cwd)) } }
             if !quiet { Button(needs ? "Already Handled" : "Hide") { model.dismiss(s) } }
         }
     }
@@ -376,6 +379,14 @@ private struct Settings: View {
         .padding(16)
         .glass(24)
         Text("Control + Option + P opens Perch from anywhere").font(.system(size: 11)).foregroundStyle(.secondary)
+        Button {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(model.report(), forType: .string)
+            model.trouble = "Copied. It says what Perch can see, without names, titles or keys. Paste it to Claude if something is missing."
+        } label: { Text("Copy Report").fontWeight(.medium).frame(maxWidth: .infinity).frame(height: 38).contentShape(Capsule()) }
+            .buttonStyle(.plain)
+            .glass(19, press: true)
+            .help("What Perch can and can't see, for fixing problems")
         Button { NSApp.terminate(nil) } label: { Text("Quit Perch").fontWeight(.medium).frame(maxWidth: .infinity).frame(height: 38).contentShape(Capsule()) }
             .buttonStyle(.plain)
             .glass(19, press: true)

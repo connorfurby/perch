@@ -34,6 +34,9 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
     private var eyes: Eyes?
     private var watched: [String] = []
     private var looking = false
+    private var cloudPlaces: [String: Place] = [:]
+    private var nextCloud: [String: Date] = [:]
+    private var cloudBusy: Set<String> = []
     private var lookAgain = false
     private var counted = Date()
     private var bookSaved = Date()
@@ -168,7 +171,7 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
             for s in old.sessions { board.sessions[s.id] = s }
             for u in old.usage { usage[u.account] = u }
         }
-        if let d = try? Data(contentsOf: Paths.book), let b = try? JSONDecoder().decode(Book.self, from: d) { book = b }
+        if let d = try? Data(contentsOf: Paths.book), let b = try? JSONDecoder().decode(Book.self, from: d) { book = b; book.weed() }
         survey()
         // Hooks from an older Perch don't say whose they are.
         for a in accounts where connected.contains(a.id) {
@@ -248,10 +251,29 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
         map()
     }
 
+    /// Claude Code's cloud chats: twice a minute while one runs, otherwise about once.
+    private func askCloud(now: Bool = false) {
+        for a in shown where a.agent == .claude && !cloudBusy.contains(a.id) {
+            if !now, let n = nextCloud[a.id], n > Date() { continue }
+            cloudBusy.insert(a.id)
+            Task {
+                let list = await Fetch.cloud(a)
+                cloudBusy.remove(a.id)
+                let live = list?.contains { $0.phase == .working } ?? false
+                nextCloud[a.id] = Date().addingTimeInterval(live ? 25 : list == nil ? 120 : 60)
+                guard let list, shown.contains(where: { $0.id == a.id }) else { return }
+                board.cloud(list, account: a.id)
+                for c in list { if let p = c.place { cloudPlaces[c.cwd] = p; places[c.cwd] = p } }
+                count()
+                publish()
+            }
+        }
+    }
+
     private func map() {
-        let folders = Set(board.sessions.values.map(\.cwd).filter { !$0.isEmpty })
+        let folders = Set(board.sessions.values.filter { !$0.isCloud }.map(\.cwd).filter { !$0.isEmpty })
         Task {
-            let found = await atlas.find(folders)
+            let found = await atlas.find(folders).merging(cloudPlaces) { $1 }
             if found != places { places = found; count(); publish() }
         }
     }
@@ -363,6 +385,7 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
         checkAsks()
         board.sweep(alive: Processes.alive)
         scan()
+        askCloud()
         count()
         publish()
         stayAwake()
@@ -377,7 +400,7 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
     }
     private var signingIn: [String: Date] = [:]
 
-    func refresh() { survey(); fetch(every: 60) }
+    func refresh() { survey(); askCloud(now: true); fetch(every: 60) }
 
     private func fetch(every gap: TimeInterval) {
         let due = shown.filter { a in
@@ -416,7 +439,7 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
         let chats = board.sessions.values.filter { s in !accounts.contains { $0.id == s.account && $0.hidden } }.map { s in
             var s = s
             s.project = places[s.cwd].map { book.key($0.key) }
-            s.branch = places[s.cwd]?.branch
+            if !s.isCloud { s.branch = places[s.cwd]?.branch }
             s.label = several.contains(s.agent) ? account(s.account, s.agent).name : ""
             return s
         }
@@ -540,8 +563,9 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
     }
 
     func dismiss(_ s: Session) {
-        board.sessions[s.id]?.phase = s.phase.needsYou ? .working : .recent
-        board.sessions[s.id]?.muted = s.phase.needsYou ? nil : true
+        let over = !s.phase.needsYou || s.isCloud
+        board.sessions[s.id]?.phase = over ? .recent : .working
+        board.sessions[s.id]?.muted = over ? true : nil
         board.sessions[s.id]?.since = Date()
         board.sessions[s.id]?.waitTool = nil
         publish()
@@ -569,7 +593,7 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
 
     /// Agents at work in the very same folder can undo each other's changes.
     func clash(_ p: Project) -> Bool {
-        let roots = chats(p).filter { $0.phase == .working }.compactMap { places[$0.cwd]?.root }
+        let roots = chats(p).filter { $0.phase == .working }.compactMap { places[$0.cwd]?.root }.filter { !$0.isEmpty }
         return Set(roots).count < roots.count
     }
 
@@ -584,6 +608,27 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
             let brief = Live.brief(s, asked: story.asked, said: story.said)
             await MainActor.run { Opener.start(a, folder: s.cwd, prompt: brief) }
         }
+    }
+
+    /// What Perch can and can't see, to paste to whoever is fixing it. No names, addresses,
+    /// titles, folders or keys.
+    func report() -> String {
+        let fm = FileManager.default
+        var out = ["Perch \(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"), macOS \(ProcessInfo.processInfo.operatingSystemVersionString)"]
+        for a in accounts {
+            out.append("\(a.id)\(a.hidden ? " (removed)" : ""): signed in \(emails[a.id] == nil ? "no" : "yes"), hooks \(connected.contains(a.id) ? "on" : "off"), limits \(usage[a.id]?.note ?? (usage[a.id]?.updated == nil ? "none" : "ok")), \(a.command) open: \(Processes.running(a.command) ? "yes" : "no")")
+            if a.agent == .claude {
+                out.append("  cloud: \(Fetch.cloudNotes[a.id] ?? "not asked yet")")
+                let files = ((try? fm.contentsOfDirectory(at: a.file("sessions"), includingPropertiesForKeys: nil)) ?? []).filter { $0.pathExtension == "json" }
+                let states = files.compactMap { (try? Data(contentsOf: $0)).flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] } }.map { "\($0["status"] as? String ?? "no status")/\($0["entrypoint"] as? String ?? "?")" }
+                out.append("  on this Mac: \(files.count) open \(states.joined(separator: ", "))")
+            }
+            out.append("  logs from the last 12 hours: \(Logs.recent(a.file(a.agent == .claude ? "projects" : "sessions"), 12).count)")
+            let mine = board.sessions.values.filter { $0.account == a.id }
+            out.append("  showing: " + (mine.isEmpty ? "nothing" : Dictionary(grouping: mine) { "\($0.phase.rawValue)\($0.isCloud ? " cloud" : "")" }.map { "\($0.value.count) \($0.key)" }.sorted().joined(separator: ", ")))
+        }
+        out.append("Projects \(book.projects.count), minutes today \(Int(book.days[Book.day(Date())]?.total ?? 0))")
+        return out.joined(separator: "\n")
     }
 
     /// For pictures of the app: made-up chats, nothing saved.

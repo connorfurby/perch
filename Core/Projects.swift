@@ -7,6 +7,8 @@ struct Place: Equatable {
     var name: String
     var root: String
     var branch: String?
+    /// A folder that isn't a repository is only somewhere a chat happened to run.
+    var repo = true
 
     static func find(_ cwd: String) -> Place {
         let fm = FileManager.default
@@ -32,7 +34,7 @@ struct Place: Equatable {
             }
             dir.deleteLastPathComponent()
         }
-        return Place(key: cwd, name: (cwd as NSString).lastPathComponent, root: cwd)
+        return Place(key: cwd, name: (cwd as NSString).lastPathComponent, root: cwd, repo: false)
     }
 
     /// "github.com/me/site" from any way of writing origin's address, without any password in it.
@@ -123,20 +125,26 @@ struct Book: Codable, Equatable {
     mutating func split(_ k: String) { joined = joined.filter { key($0.key) != k } }
 
     mutating func note(_ s: Session, _ place: Place, working minutes: Double, at now: Date, _ c: Calendar = .current) {
-        let k = key(place.key)
+        let k = key(place.key), real = place.repo || joined[place.key] != nil
+        if real {
         var p = projects[k] ?? Project(id: k, name: place.name, root: place.root, last: s.updated)
         p.last = max(p.last, s.updated)
         if !p.accounts.contains(s.account) { p.accounts.append(s.account) }
+        if p.root.isEmpty { p.root = place.root }
         p.minutes += minutes
         projects[k] = p
+        }
         guard minutes > 0 else { return }
         var d = days[Book.day(now, c)] ?? Day()
         d.hours[c.component(.hour, from: now)] += minutes
         d.agents[s.agent.rawValue, default: 0] += minutes
-        d.projects[k, default: 0] += minutes
+        if real { d.projects[k, default: 0] += minutes }
         if !d.chats.contains(s.id) { d.chats.append(s.id) }
         days[Book.day(now, c)] = d
     }
+
+    /// Older versions called every folder a project. Real ones come back when they are used.
+    mutating func weed() { projects = projects.filter { !$0.key.hasPrefix("/") || joined.values.contains($0.key) } }
 
     mutating func tidy(_ now: Date) {
         projects = projects.filter { now.timeIntervalSince($0.value.last) < 30 * 86400 }

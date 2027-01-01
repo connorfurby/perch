@@ -132,6 +132,7 @@ struct Board {
     /// Sessions whose program has gone become "closed"; closed ones leave after half a day.
     mutating func sweep(at now: Date = Date(), alive: (Int32) -> Bool) {
         for (id, var s) in sessions {
+            if s.isCloud { continue }
             if s.phase != .recent, s.pid > 0 ? !alive(s.pid) : now.timeIntervalSince(s.updated) > 3 * 3600 {
                 s.phase = .recent
                 s.detail = ""

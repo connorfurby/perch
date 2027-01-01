@@ -51,6 +51,8 @@ struct Session: Codable, Identifiable, Equatable {
     /// You hid it. It comes back when it starts working again.
     var muted: Bool?
 
+    /// Runs on Anthropic's computers, not on this Mac.
+    var isCloud: Bool { entry == "cloud" }
     var hitLimit: Bool { phase == .failed && detail.contains("usage limit") }
     var folder: String { cwd.isEmpty ? agent.tool : (cwd as NSString).lastPathComponent }
     var place: String { label.isEmpty ? folder : "\(folder) · \(label)" }
@@ -125,7 +127,7 @@ struct Status: Codable, Equatable {
             s("5", .claude, "Work", "notes", "Tidy up the README", "All done. The README now opens with a quick start.", .done, 25),
             s("6", .codex, "", "api", "Upgrade the test runner", "", .recent, 140),
         ]
-        return Status(sessions: all.map { var s = $0; s.project = keys[s.folder]; s.branch = s.agent == .grok ? "backups" : "main"; return s }, usage: [
+        return Status(sessions: all.map { var s = $0; s.project = keys[s.folder]; s.branch = s.agent == .grok ? "backups" : "main"; if s.id == "3" { s.entry = "cloud" }; return s }, usage: [
             Usage(account: "claude", agent: .claude, name: "Work", limits: [Limit(name: "Session", used: 62, resets: ago(-134)), Limit(name: "Week", used: 38, resets: ago(-5000))], updated: Date()),
             Usage(account: "claude-2", agent: .claude, name: "Personal", limits: [Limit(name: "Session", used: 8, resets: ago(-250)), Limit(name: "Week", used: 21, resets: ago(-6200))], updated: Date()),
             Usage(account: "codex", agent: .codex, name: "ChatGPT", limits: [Limit(name: "Session", used: 81, resets: ago(-48)), Limit(name: "Week", used: 44, resets: ago(-3000))], updated: Date()),

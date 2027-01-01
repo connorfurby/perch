@@ -61,6 +61,38 @@ enum Fetch {
         return Limits.newest(all)
     }
 
+    /// What the last look at an account's cloud chats found, for the report. No names or keys.
+    @MainActor private(set) static var cloudNotes: [String: String] = [:]
+    @MainActor private static var keys: [String: (key: String, until: Date)] = [:]
+    @MainActor private static func note(_ id: String, _ text: String) { cloudNotes[id] = text }
+
+    /// The account's chats in Claude Code's cloud, from the same list `claude --teleport` shows.
+    /// Nil if they can't be read just now. Only reads.
+    @MainActor static func cloud(_ a: Account) async -> [CloudChat]? {
+        var key = keys[a.id].flatMap { $0.until > Date() ? $0.key : nil }
+        if key == nil, let k = await claudeKey(a), k.expires.map({ $0 > Date() }) ?? true {
+            key = k.key
+            keys[a.id] = (k.key, min(k.expires ?? .distantFuture, Date().addingTimeInterval(1800)))
+        }
+        guard let key else { note(a.id, "no current sign-in"); return nil }
+        var r = URLRequest(url: URL(string: "https://api.anthropic.com/v1/code/sessions?limit=50")!)
+        r.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        r.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+        r.setValue("application/json", forHTTPHeaderField: "Accept")
+        r.setValue("Perch/1.0", forHTTPHeaderField: "User-Agent")
+        guard let (data, response) = try? await web.data(for: r), let code = (response as? HTTPURLResponse)?.statusCode else { note(a.id, "offline"); return nil }
+        guard code == 200, let j = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+            if code == 401 { keys[a.id] = nil }
+            let why = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["error"] as? [String: Any]
+            note(a.id, "answered \(code) \(why?["type"] as? String ?? "")")
+            return nil
+        }
+        let rows = j["data"] as? [[String: Any]] ?? [], chats = CloudChat.list(j)
+        let words = ["status", "session_status", "worker_status", "lifecycle_status", "status_bucket", "environment_kind"].map { k in "\(k)=" + Set(rows.compactMap { $0[k] as? String }).sorted().joined(separator: "/") }
+        note(a.id, "\(rows.count) listed, \(chats.count) recent; \(words.joined(separator: " ")); answer has \(j.keys.sorted().joined(separator: ",")); each has \((rows.first?.keys.sorted() ?? []).joined(separator: ","))")
+        return chats
+    }
+
     private static func claude(_ a: Account) async throws -> [Limit] {
         func ask(_ key: String) async throws -> [Limit] {
             Limits.claude(try await get("https://api.anthropic.com/api/oauth/usage", key, .claude, ["anthropic-beta": "oauth-2025-04-20"]))
@@ -155,8 +187,16 @@ enum Logs {
                 guard p["type"] as? String == "message", p["role"] as? String == "user" else { return nil }
                 return (p["content"] as? [[String: Any]])?.lazy.compactMap { $0["text"] as? String }.first
             }
-            // The first few are often instructions Codex adds by itself.
-            return (meta["cwd"] as? String ?? "", Board.line(said.first { !$0.hasPrefix("<") && !$0.hasPrefix("#") && !$0.isEmpty } ?? ""), id)
+            let cwd = meta["cwd"] as? String ?? "", folder = (cwd as NSString).lastPathComponent
+            // The name ChatGPT gave it. The newest line wins.
+            var root = url
+            while root.path != "/", root.lastPathComponent != "sessions" { root.deleteLastPathComponent() }
+            if let name = Live.lines(tail(root.deletingLastPathComponent().appendingPathComponent("session_index.jsonl"), 200_000)).last(where: { $0["id"] as? String == id })?["thread_name"] as? String, !name.isEmpty { return (cwd, Board.line(name), id) }
+            // The first few messages are often instructions Codex adds by itself.
+            if let first = said.first(where: { !$0.hasPrefix("<") && !$0.hasPrefix("#") && !$0.isEmpty }) { return (cwd, Board.line(first), id) }
+            // ChatGPT names the folder of a loose chat after what you asked.
+            let words = folder.components(separatedBy: "-")
+            return (cwd, words.count > 3 ? words.joined(separator: " ").prefix(1).uppercased() + words.joined(separator: " ").dropFirst() : "", id)
         case .grok:
             let dir = url.deletingLastPathComponent()
             let j = (try? Data(contentsOf: dir.appendingPathComponent("summary.json"))).flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] } ?? [:]
