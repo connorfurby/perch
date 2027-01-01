@@ -12,7 +12,7 @@ echo '{"https://auth.x.ai::1":{"key":"k","expires_at":"2025-01-01T00:00:00Z","em
 cat > ~/fake/grok <<'S'
 #!/bin/sh
 echo "welcome"
-[ "$*" = "usage --json" ] || exit 1
+[ "$*" = "usage --json" ] || { echo "$PWD|$*" >> ~/fake/started; exit 1; }
 sleep 300 & # the background service a real Grok leaves running
 cat <<'J'
 {
@@ -72,7 +72,18 @@ for t in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
     usleep(120_000)
 }
 S
-swiftc build/click.swift -o build/click
+cat > build/type.swift <<'S'
+import CoreGraphics
+import Foundation
+for c in CommandLine.arguments[1].utf16 {
+    for down in [true, false] {
+        let e = CGEvent(keyboardEventSource: nil, virtualKey: c == 10 ? 36 : 0, keyDown: down)!
+        if c != 10 { var u = c; e.keyboardSetUnicodeString(stringLength: 1, unicodeString: &u) }
+        e.post(tap: .cghidEventTap); usleep(25_000)
+    }
+}
+S
+swiftc build/click.swift -o build/click & swiftc build/type.swift -o build/type; wait $!
 build/click 893 217; sleep 1
 screencapture -x build/pictures/connected.png
 grep -q '/.perch/hook.sh claude claude' ~/.claude/settings.json && echo "Clicked: Connect works"
@@ -98,6 +109,14 @@ rm ~/.claude/perch-secret
 du -sh build/Perch.app
 quiet idle; sleep 5
 grep -o '"id":"quiet-1"[^}]*"phase":"done"' ~/.perch/status.json >/dev/null && echo "Clicked: and saw it finish"
-build/click 923 55; sleep 1; build/click 300 600; sleep 1; quiet busy; sleep 5
+build/click 923 55; sleep 1; build/click 877 55; sleep 1
+build/type "Say \"hi\" \$HOME"; sleep 1; screencapture -x build/pictures/real-compose.png
+build/type $'\n'
+for _ in $(seq 15); do [ -f ~/fake/started ] && break; sleep 1; done
+grep -qF '|Say "hi" $HOME' ~/fake/started && echo "Clicked: a typed task reached an agent"
+osascript -e 'quit app "Terminal"' || pkill Terminal || true
+quiet busy; sleep 5
 screencapture -x build/pictures/real-strip.png
+echo '{"hook_event_name":"StopFailure","session_id":"quiet-1","error":"rate_limit"}' | ~/.perch/hook.sh claude; sleep 1
+open build/Perch.app; sleep 2; screencapture -x build/pictures/real-full.png
 kill "$(cat ~/.perch/pid)"

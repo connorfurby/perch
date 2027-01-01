@@ -73,7 +73,7 @@ struct Projects: View {
                         Text(p.name).fontWeight(.medium).lineLimit(1)
                         Text([needs > 0 ? "\(needs) waiting" : nil, working > 0 ? "\(working) working" : nil,
                               p.accounts.count > 1 ? "\(p.accounts.count) accounts" : p.accounts.first.flatMap { id in model.accounts.first { $0.id == id }?.name },
-                              p.minutes >= 1 ? "\(worked(p.minutes)) of work" : nil].compactMap { $0 }.joined(separator: " · "))
+                              p.minutes >= 1 ? worked(p.minutes) : nil].compactMap { $0 }.joined(separator: " · "))
                             .font(.system(size: 11)).foregroundStyle(needs > 0 ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary)).lineLimit(1)
                     }
                     Spacer(minLength: 4)

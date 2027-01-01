@@ -19,10 +19,11 @@ final class Strip: NSPanel {
         level = .statusBar
         isReleasedWhenClosed = false
         hidesOnDeactivate = false
+        animationBehavior = .none
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         if prefs.object(forKey: "stripX") != nil { corner = NSPoint(x: prefs.double(forKey: "stripX"), y: prefs.double(forKey: "stripY")) }
     }
-    static let width: CGFloat = 272
+    static let width: CGFloat = 304
 
     /// On screen only while there is something to show.
     func update(hide: Bool) {
@@ -30,10 +31,13 @@ final class Strip: NSPanel {
         if hide || !busy || !model.strip {
             if isVisible { orderOut(nil); contentView = nil }
         } else if !isVisible {
-            let host = NSHostingView(rootView: StripView(model: model) { [weak self] in self?.fit($0) })
+            let host = NSHostingView(rootView: StripView(model: model) { [weak self] h in
+                // Never while the view is still being laid out.
+                DispatchQueue.main.async { self?.fit(h) }
+            }.frame(maxHeight: .infinity, alignment: .top))
             host.sizingOptions = []
             contentView = host
-            fit(60)
+            fit(240)
             orderFrontRegardless()
         }
     }
@@ -89,10 +93,11 @@ struct StripView: View {
             if list.count > 4 { Text("and \(list.count - 4) more").font(.system(size: 11)).foregroundStyle(.secondary).padding(.leading, 39).padding(.bottom, 4) }
         }
         .padding(5)
-        .frame(width: 248)
+        .frame(width: 280)
         .glass(20, tint: calm ? nil : .orange.opacity(0.2))
         .contextMenu { Button("Turn Off the Floating Card") { model.strip = false } }
         .padding(12)
+        .fixedSize()
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { resize($0) }
     }
 }

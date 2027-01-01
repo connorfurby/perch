@@ -470,8 +470,9 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
     }
 
     var projects: [Project] {
-        func live(_ p: Project) -> Bool { chats(p).contains { $0.phase != .recent && $0.phase != .done } }
-        return book.projects.values.sorted { (live($0) ? 1 : 0, $0.last) > (live($1) ? 1 : 0, $1.last) }
+        // Waiting for you first, then working, then the latest.
+        func rank(_ p: Project) -> Int { chats(p).map { $0.phase.needsYou ? 2 : $0.phase == .working ? 1 : 0 }.max() ?? 0 }
+        return book.projects.values.map { (rank($0), $0) }.sorted { ($0.0, $0.1.last) > ($1.0, $1.1.last) }.map(\.1)
     }
     func chats(_ p: Project) -> [Session] { (status.needsYou + status.list(.working) + status.list(.done) + status.list(.recent)).filter { $0.project == p.id } }
 
