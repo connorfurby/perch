@@ -30,7 +30,8 @@ minutes.
 ## What it does
 
 - **Now.** Every chat on this Mac as it happens: what each agent is doing ("Editing
-  index.html"), what waits for you, and how much of each limit is left. If you would run out
+  index.html") and what waits for you.
+- **Usage.** How much of each account's plan is used and when it resets. If you would run out
   before a limit resets, it says when.
 - **Approve and Deny.** For Claude Code and Codex, a request shows everything the agent wants
   to run or change, with both buttons. You can still answer in the chat; the first answer wins.

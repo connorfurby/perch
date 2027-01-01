@@ -3,7 +3,7 @@
 // icon-color: deep-blue; icon-glyph: magic;
 
 // Perch on your phone. The Mac app puts this file and perch.json in iCloud; this draws them.
-const TINT = { claude: "#D97857", codex: "#1AA885", grok: "#7380F2" };
+const TINT = { claude: "#D97857", codex: "#1AA885", grok: "#8E8E93" };
 const ORANGE = new Color("#FF9500");
 const MAIN = Color.dynamic(new Color("#111318"), new Color("#F5F5F7"));
 const SOFT = Color.dynamic(new Color("#6B6F7A"), new Color("#9A9DA8"));

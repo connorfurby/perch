@@ -61,7 +61,6 @@ for _ in $(seq 20); do grep -q '"used":37' ~/.perch/status.json && break; sleep 
 grep -q '"used":37' ~/.perch/status.json && echo "Clicked: Grok answered for itself" || { echo "FAIL before ""Clicked: Grok answered for itself"; exit 1; }
 [ "$(cat ~/fake/asked)" = "1 -p /usage --no-session-persistence" ] && echo "Clicked: Claude was asked to renew" || { echo "FAIL before ""Clicked: Claude was asked to renew"; exit 1; }
 grep -q "Signed out" ~/.perch/status.json
-screencapture -x build/pictures/signedout.png
 # Press the real buttons: Connect has to reach Claude Code's settings, then open settings.
 cat > build/click.swift <<'S'
 import CoreGraphics
@@ -92,7 +91,7 @@ swiftc build/click.swift -o build/click & swiftc build/type.swift -o build/type;
 build/click 893 217; sleep 1
 screencapture -x build/pictures/connected.png
 grep -q '/.perch/hook.sh claude claude' ~/.claude/settings.json && echo "Clicked: Connect works" || { echo "FAIL before ""Clicked: Connect works"; exit 1; }
-for spot in "770 97 projects" "883 97 today"; do set -- $spot; build/click $1 $2; sleep 1; screencapture -x build/pictures/real-$3.png; done
+for spot in "729 97 usage" "813 97 projects" "897 97 today"; do set -- $spot; build/click $1 $2; sleep 1; screencapture -x build/pictures/real-$3.png; done
 build/click 923 55; sleep 1
 screencapture -x build/pictures/clicked.png
 # The widget runs locked down. A tiny app with the same limits must read Perch's file and

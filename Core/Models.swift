@@ -54,9 +54,20 @@ struct Session: Codable, Identifiable, Equatable {
     /// Runs on Anthropic's computers, not on this Mac.
     var isCloud: Bool { entry == "cloud" }
     var hitLimit: Bool { phase == .failed && detail.contains("usage limit") }
-    var folder: String { cwd.isEmpty ? agent.tool : (cwd as NSString).lastPathComponent }
+    /// ChatGPT puts a loose chat in a folder named after what you asked, which isn't a place.
+    private var loose: [String]? {
+        let words = (cwd as NSString).lastPathComponent.components(separatedBy: "-")
+        return agent == .codex && words.count > 4 ? words : nil
+    }
+    var folder: String { cwd.isEmpty || loose != nil ? agent.tool : (cwd as NSString).lastPathComponent }
     var place: String { label.isEmpty ? folder : "\(folder) · \(label)" }
-    var heading: String { title.isEmpty ? folder : title }
+    var heading: String {
+        if let words = loose, title.isEmpty || title == words.joined(separator: "-") {
+            let s = words.joined(separator: " ")
+            return s.prefix(1).uppercased() + s.dropFirst()
+        }
+        return title.isEmpty ? folder : title
+    }
 }
 
 struct Limit: Codable, Identifiable, Equatable {

@@ -104,6 +104,10 @@ var ends2 = run; ends2.phase = .done; ends2.at = noon.addingTimeInterval(-50); b
 check(b.sessions["session_1"]?.phase == .done && b.sessions["session_1"]?.since == noon, "finishing counts as news")
 b.cloud([], account: "claude-2", now: noon); check(b.sessions.isEmpty, "and it leaves when the list drops it")
 
+var odd = Session(id: "o", agent: .codex, since: Date()); odd.cwd = "/x/create-a-scheduled-task-called-weekday"
+check(odd.heading == "Create a scheduled task called weekday" && odd.folder == Agent.codex.tool, "a loose ChatGPT chat reads as words")
+odd.cwd = "/x/my-app"; check(odd.heading == "my-app", "a real folder keeps its name")
+
 // Forecasts
 let fast = Limit(name: "Session", used: 80, resets: at(3 * 3600)), slow = Limit(name: "Session", used: 20, resets: at(3600))
 check(abs(fast.runsOut(at(0))!.timeIntervalSince(at(1800))) < 1 && slow.runsOut(at(0)) == nil, "warns only when it will run out early")

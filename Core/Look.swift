@@ -7,10 +7,13 @@ extension Agent {
         switch self {
         case .claude: return Color(red: 0.87, green: 0.47, blue: 0.33)
         case .codex: return Color(red: 0.08, green: 0.67, blue: 0.53)
-        case .grok: return Color(red: 0.42, green: 0.48, blue: 0.96)
+        // Grok's own colours are black and white.
+        case .grok: return Color.primary.opacity(0.8)
         }
     }
-    var mark: String { ["claude": "sparkle", "codex": "hexagon.fill", "grok": "bolt.fill"][rawValue]! }
+    /// The logo's own colour, and the tile behind it, as on each company's app icon.
+    var ink: Color { self == .codex ? .black : .white }
+    var tile: Color { self == .claude ? Color(red: 0.851, green: 0.467, blue: 0.341) : self == .codex ? .white : .black }
 }
 
 extension Color {
@@ -20,17 +23,20 @@ extension Color {
 
 func level(_ used: Double, _ tint: Color) -> Color { used >= 90 ? .red : used >= 75 ? .orange : tint }
 
+/// The tool's logo on a tile, like its app icon.
 struct Badge: View {
     @Environment(\.widgetRenderingMode) private var mode
     var agent: Agent
     var size: CGFloat = 26
     var body: some View {
-        let flat = mode != .fullColor
-        Image(systemName: agent.mark)
-            .font(.system(size: size * 0.46, weight: .bold))
-            .foregroundStyle(flat ? Color.primary : .white)
+        let flat = mode != .fullColor, shape = RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
+        Logo(agent: agent).fill(flat ? Color.primary : agent.ink)
+            .frame(width: size * 0.64, height: size * 0.64)
             .frame(width: size, height: size)
-            .background { Circle().fill(agent.tint.gradient).opacity(flat ? 0.25 : 1) }
+            .background { shape.fill(flat ? Color.primary.opacity(0.2) : agent.tile) }
+            // So a white tile shows on white and a black one on black.
+            .overlay { if !flat { shape.strokeBorder(Color.gray.opacity(0.35), lineWidth: 0.5) } }
+            .accessibilityElement()
             .accessibilityLabel(agent.tool)
     }
 }
@@ -52,7 +58,7 @@ struct Ring: View {
                     .rotationEffect(.degrees(-90))
             }
             if number { Text("\(Int(u.rounded()))").font(.system(size: size * 0.34, weight: .bold, design: .rounded)).monospacedDigit() }
-            else { Image(systemName: agent.mark).font(.system(size: size * 0.32, weight: .semibold)).foregroundStyle(agent.tint) }
+            else { Logo(agent: agent).fill(agent == .claude ? agent.tint : .primary).frame(width: size * 0.44, height: size * 0.44) }
         }
         .padding(size * 0.055)
         .frame(width: size, height: size)

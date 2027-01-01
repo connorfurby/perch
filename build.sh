@@ -33,7 +33,7 @@ compile() { # name, then swiftc's arguments
 }
 compile Perch -module-name Perch Core/*.swift App/*.swift
 compile PerchWidget -module-name PerchWidget -parse-as-library -application-extension \
-  -Xlinker -e -Xlinker _NSExtensionMain Core/Models.swift Core/Look.swift Core/WidgetBody.swift Widget/PerchWidget.swift
+  -Xlinker -e -Xlinker _NSExtensionMain Core/Models.swift Core/Look.swift Core/Logo.swift Core/WidgetBody.swift Widget/PerchWidget.swift
 ok=1
 for job in "${jobs[@]}"; do wait "$job" || ok=0; done
 [ $ok = 1 ] || { echo "It didn't compile"; exit 1; }

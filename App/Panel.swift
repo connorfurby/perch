@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum Tab: String, CaseIterable {
-    case now, projects, today
+    case now, usage, projects, today
     var name: String { rawValue.capitalized }
 }
 
@@ -35,6 +35,7 @@ struct Panel: View {
                         tabs
                         switch tab {
                         case .now: main
+                        case .usage: limits
                         case .projects: Projects(model: model, close: close) { composing = Compose(project: $0) }
                         case .today: Today(model: model)
                         }
@@ -80,7 +81,11 @@ struct Panel: View {
         HStack(spacing: 2) {
             ForEach(Tab.allCases, id: \.self) { t in
                 Button { tab = t } label: {
-                    Text(t.name).font(.system(size: 12, weight: tab == t ? .semibold : .medium)).opacity(tab == t ? 1 : 0.7)
+                    HStack(spacing: 4) {
+                        Text(t.name).font(.system(size: 12, weight: tab == t ? .semibold : .medium)).opacity(tab == t ? 1 : 0.7)
+                        // Something there needs you.
+                        if t == .usage, model.status.usage.contains(where: { $0.signIn == true }) { Circle().fill(.orange).frame(width: 6, height: 6).accessibilityLabel("An account is signed out") }
+                    }
                         .frame(maxWidth: .infinity).frame(height: 28)
                         .background(Color.wash(tab == t ? 0.26 : 0), in: Capsule()).contentShape(Capsule())
                 }
@@ -110,7 +115,12 @@ struct Panel: View {
             }
         }
         if s.sessions.isEmpty, missing.isEmpty, !model.shown.isEmpty { Hint("Nothing running. Press + to start a chat.") }
-        let all = s.usage
+    }
+
+    /// How much of each account's plan is used.
+    @ViewBuilder private var limits: some View {
+        let all = model.status.usage
+        if all.isEmpty { Hint("Add an account in settings to see how much of its plan is used.") }
         VStack(spacing: 10) {
             ForEach(Array(stride(from: 0, to: all.count, by: 2)), id: \.self) { i in
                 HStack(spacing: 10) {
