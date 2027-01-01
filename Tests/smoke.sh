@@ -79,6 +79,14 @@ S
 cat > build/type.swift <<'S'
 import CoreGraphics
 import Foundation
+if CommandLine.arguments[1] == "--send-relay" {
+    for down in [true, false] {
+        let e = CGEvent(keyboardEventSource: nil, virtualKey: 36, keyDown: down)!
+        e.flags = .maskCommand
+        e.post(tap: .cghidEventTap); usleep(50_000)
+    }
+    exit(0)
+}
 for c in CommandLine.arguments[1].utf16 {
     for down in [true, false] {
         let e = CGEvent(keyboardEventSource: nil, virtualKey: c == 10 ? 36 : 0, keyDown: down)!
@@ -135,6 +143,24 @@ sleep 2; kill -0 $hook
 say '{"hook_event_name":"PostToolUse","session_id":"smoke-1","cwd":"/tmp","tool_name":"Bash"}'; sleep 2
 ! kill -0 $hook 2>/dev/null && [ ! -s build/answer.txt ] && echo "Clicked: answering in the chat clears the buttons" || { echo "FAIL stale"; exit 1; }
 build/click 709 348
+sleep 2
+! grep -q "Carry on" ~/fake/started || { echo "Unexpected automatic handoff"; exit 1; }
+screencapture -x build/pictures/real-relay.png
+build/type --send-relay
 for _ in $(seq 10); do grep -q "Carry on" ~/fake/started && break; sleep 1; done
 grep -q "$HOME/site|Carry on" ~/fake/started && grep -q "Paint the door" ~/fake/started && echo "Clicked: Continue hands the chat over" || { echo "FAIL before ""Clicked: Continue hands the chat over"; exit 1; }
+# Create a Codex home AFTER launch. No hook, signin or process-name match.
+mkdir -p ~/.codex/sessions/2026/04/01
+log=~/.codex/sessions/2026/04/01/rollout-desktop.jsonl
+cat > "$log" <<'JSON'
+{"type":"session_meta","payload":{"id":"desktop-live","cwd":"/tmp"}}
+{"type":"event_msg","payload":{"type":"user_message","message":"Check the build"}}
+{"type":"response_item","payload":{"type":"function_call","name":"exec_command","arguments":"{\"cmd\":\"npm test\"}"}}
+JSON
+open build/Perch.app
+for _ in $(seq 20); do grep -q '"activity":"Running npm test"' ~/.perch/status.json && break; sleep 1; done
+grep -q '"activity":"Running npm test"' ~/.perch/status.json
+echo '{"type":"event_msg","payload":{"type":"task_complete","last_agent_message":"Desktop finished"}}' >> "$log"
+for _ in $(seq 30); do grep -q '"detail":"Desktop finished"' ~/.perch/status.json && break; sleep 1; done
+grep -q '"detail":"Desktop finished"' ~/.perch/status.json
 kill "$(cat ~/.perch/pid)"

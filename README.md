@@ -6,6 +6,13 @@ accounts for each, and each account can have its own browser.
 
 macOS 14 or newer. On macOS 26 it is drawn in Liquid Glass.
 
+## Desktop Mission Control
+
+Open the grid button in Perch to manage live sessions, inspect Git changes, review handoffs,
+schedule tasks, race agents in worktrees and run multi-step workflows. The [desktop guide](MISSION.md)
+covers local builds, setup, supported integrations and privacy controls. For this development
+branch, build from source. The published release may be older.
+
 ## Install
 
 1. Download `Perch.zip` from the [latest release](https://github.com/connorfurby/perch/releases/latest), open it, and drag Perch into Applications.
@@ -47,9 +54,9 @@ minutes.
   working for an hour make two hours.
 - **New chat (+).** Say what needs doing and pick a project. Perch uses the account with the
   most left unless you choose one.
-- **Continue With.** Right-click a chat to carry on in another account or tool. Perch starts a
-  new chat there in the same folder and tells it what you asked and what was last said. That
-  sends those words to the other account's company. A chat that hit its limit gets a button.
+- **Continue With.** Right-click a chat to carry on in another account or tool. Perch drafts an
+  editable handoff for the same folder. Sending it shares the draft and any project instructions
+  with the destination provider. A chat that hit its limit gets a button.
 - **Floating card.** Shows working agents on top of everything. Drag it anywhere, right-click
   to turn it off.
 - **Also:** Control + Option + P opens Perch, notifications when a limit is nearly used or an

@@ -46,6 +46,7 @@ enum Live {
         var busy: Bool?
         var activity: String?
         var said = ""
+        var failed = false
     }
 
     static func claudeTail(_ all: [Line]) -> Tail {
@@ -72,10 +73,32 @@ enum Live {
         for l in all.reversed() {
             guard let p = l["payload"] as? Line, let type = p["type"] as? String else { continue }
             switch type {
-            case "task_started", "turn_started": if t.busy == nil { t.busy = true }; return t
-            case "task_complete", "turn_complete": if t.busy == nil { t.busy = false; t.said = p["last_agent_message"] as? String ?? "" }
-            case "turn_aborted": if t.busy == nil { t.busy = false }
+            case "user_message", "task_started", "turn_started": if t.busy == nil { t.busy = true }; return t
+            case "task_complete", "turn_complete", "turn_completed": if t.busy == nil { t.busy = false; t.said = p["last_agent_message"] as? String ?? "" }
+            case "message":
+                if p["role"] as? String == "user" { t.busy = t.busy ?? true; return t }
+                if p["phase"] as? String == "final_answer", t.busy == nil {
+                    t.busy = false
+                    t.said = (p["content"] as? [Line])?.last?["text"] as? String ?? ""
+                }
+            case "agent_message":
+                if p["phase"] as? String == "final_answer", t.busy == nil {
+                    t.busy = false
+                    t.said = p["message"] as? String ?? ""
+                } else if p["phase"] as? String == "commentary" { t.busy = t.busy ?? true }
+            case "reasoning", "function_call_output", "custom_tool_call_output", "exec_command_begin", "exec_command_end":
+                t.busy = t.busy ?? true
+            case "turn_aborted": if t.busy == nil { t.busy = false; t.said = "You stopped it" }
+            case "turn_failed", "error":
+                if t.busy == nil {
+                    let message = p["message"] as? String ?? "Turn failed"
+                    let limited = message.range(of: #"(?i)(usage.limit|rate.limit|quota.exceeded)"#, options: .regularExpression) != nil
+                    if limited || type == "turn_failed" {
+                        t.busy = false; t.failed = true; t.said = limited ? "Hit the usage limit" : Board.line(message)
+                    }
+                }
             case "function_call", "custom_tool_call", "local_shell_call":
+                t.busy = t.busy ?? true
                 guard t.activity == nil else { continue }
                 var input = (p["arguments"] as? String).flatMap { lines($0).first } ?? (p["action"] as? Line) ?? [:]
                 if let patch = p["input"] as? String { input["patch"] = patch }
@@ -144,6 +167,16 @@ enum Live {
             if clean.isEmpty || clean.hasPrefix("<") || clean.hasPrefix("[Request interrupted") || clean.hasPrefix("# AGENTS.md") { continue }
             if role == "user" { asked.append(clean) } else if role == "assistant" { said = clean }
         }
+        if agent == .codex {
+            let records = all.compactMap { $0["payload"] as? Line }
+            if asked.isEmpty {
+                asked = records.filter { $0["type"] as? String == "user_message" }.compactMap { $0["message"] as? String }
+                    .filter { !$0.hasPrefix("<") && !$0.hasPrefix("# AGENTS.md") }
+            }
+            if said.isEmpty {
+                said = records.last(where: { $0["type"] as? String == "agent_message" })?["message"] as? String ?? ""
+            }
+        }
         return (asked, said)
     }
 
@@ -191,11 +224,11 @@ extension Board {
             let held = s.phase.needsYou && s.waitTool != nil && !x.sure
             if s.phase != .working, fresh || (newer && !held) { move(.working, ""); s.muted = nil }
         case .approval, .question, .failed:
-            if !s.phase.needsYou, fresh || newer { move(x.phase, x.detail) }
+            if !s.phase.needsYou, fresh || newer || (x.agent == .codex && x.at > s.since) { move(x.phase, x.detail) }
         case .done:
             let (phase, words) = Board.finish(x.detail)
             if fresh { move(.done, words) }
-            else if s.phase == .working, newer { move(phase, words) }
+            else if s.phase == .working, newer || (x.agent == .codex && x.at > s.since) { move(phase, words) }
             else if s.phase.needsYou, s.waitTool != nil, x.sure, newer { move(.done, "") }
         case .recent:
             if s.pid == 0, s.phase == .working || s.phase == .done { move(.recent, "") }

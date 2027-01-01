@@ -22,13 +22,17 @@ struct Composer: View {
                     ForEach(model.projects.filter { !$0.root.isEmpty }) { Text($0.name).tag($0.id) }
                 }
                 Picker("Account", selection: c.account) {
-                    Text(model.best().map { "Most left: \($0.name)" } ?? "Any account").tag("")
-                    ForEach(model.byRoom) { Text(model.menuName($0)).tag($0.id) }
+                    Text(model.routed(model.book.projects[c.wrappedValue.project]?.root ?? "").map { "Auto: \($0.name)" } ?? "Any account").tag("")
+                    ForEach(model.eligible(model.book.projects[c.wrappedValue.project]?.root ?? "")) { Text(model.menuName($0)).tag($0.id) }
                 }
             }
             .labelsHidden().controlSize(.small)
             HStack {
-                Text("Opens in Terminal").font(.system(size: 11)).foregroundStyle(.secondary)
+                Button("More options…") {
+                    model.mission.show(.launch, folder: model.book.projects[c.wrappedValue.project]?.root ?? "")
+                    model.mission.draft.task = c.wrappedValue.text
+                    close()
+                }
                 Spacer()
                 Button("Start", action: start).buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.small)
             }
@@ -40,8 +44,12 @@ struct Composer: View {
 
     private func start() {
         let now = c.wrappedValue
-        guard let a = model.shown.first(where: { $0.id == now.account }) ?? model.best() ?? model.shown.first else { return }
-        Opener.start(a, folder: model.book.projects[now.project]?.root ?? "", prompt: now.text)
+        let folder = model.book.projects[now.project]?.root ?? ""
+        guard let a = now.account.isEmpty ? model.routed(folder) : model.eligible(folder).first(where: { $0.id == now.account }) else {
+            model.trouble = "No available account. Check Project rules or choose another account."
+            return
+        }
+        do { try model.launch(a.id, folder, now.text) } catch { model.trouble = error.localizedDescription; return }
         compose = nil
         close()
     }
@@ -84,6 +92,7 @@ struct Projects: View {
             .buttonStyle(.plain)
             if shown {
                 if model.clash(p) {
+                    Button("Start in an isolated worktree…") { model.mission.show(.launch, folder: p.root); model.mission.draft.isolate = true; close() }
                     Label("Two agents are changing the same folder", systemImage: "exclamationmark.triangle.fill")
                         .font(.system(size: 11)).foregroundStyle(.orange).padding(.horizontal, 12).padding(.vertical, 4)
                 }

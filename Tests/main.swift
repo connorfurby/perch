@@ -229,6 +229,81 @@ let rules = (on["hooks"] as! [String: Any])["PermissionRequest"] as! [[String: A
 check((rule["command"] as! String).hasSuffix(" ask") && rule["timeout"] as? Int == 1800, "only approvals wait")
 
 let round = Status.demo
+// Desktop Codex records can arrive without hooks or the beginning of a turn.
+check(Live.codexTail(Live.lines(call)).busy == true, "a tool call alone is live")
+let reply = #"{"type":"response_item","payload":{"type":"function_call_output","output":"done"}}"#
+check(Live.codexTail(Live.lines(reply)).busy == true, "tool output means the turn is still in progress")
+check(Live.codexTail(Live.lines(ended + "\n" + call)).busy == true, "a newer call takes precedence over old completion")
+let aborted = #"{"type":"event_msg","payload":{"type":"turn_aborted"}}"#
+check(Live.codexTail(Live.lines(call + "\n" + aborted)).busy == false, "an aborted turn ends activity")
+let limited = #"{"type":"event_msg","payload":{"type":"error","message":"You have hit your usage limit"}}"#
+check(Live.codexTail(Live.lines(started + "\n" + limited)).failed, "Codex usage failures enable relay")
+var shortTurn = Board()
+shortTurn.observe(Seen(id: "short",agent: .codex,account: "codex",phase: .working,at: at(0)))
+shortTurn.observe(Seen(id: "short",agent: .codex,account: "codex",phase: .done,at: at(1)))
+check(shortTurn.sessions["short"]?.phase == .done, "a one-second Codex turn ends without another write")
+
+// Git and Foundation can report different paths for the same temporary directory on macOS.
+func sameFile(_ first: String, _ second: String) -> Bool {
+    var a = stat(), b = stat()
+    return stat(first, &a) == 0 && stat(second, &b) == 0 && a.st_dev == b.st_dev && a.st_ino == b.st_ino
+}
+let folder = fm.temporaryDirectory.appendingPathComponent("perch test " + UUID().uuidString).resolvingSymlinksInPath()
+do {
+    try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? fm.removeItem(at: folder) }
+    let logs = folder.appendingPathComponent("sessions/2026/11/01")
+    try fm.createDirectory(at: logs, withIntermediateDirectories: true)
+    check(Logs.recent(folder, 12).isEmpty, "no sessions on first scan")
+    let url = logs.appendingPathComponent("rollout.jsonl")
+    let huge = String(repeating: "x", count: 340_000)
+    let meta = #"{"type":"session_meta","payload":{"id":"desktop","cwd":"/app","instructions":"\#(huge)"}}"#
+    let giant = #"{"type":"response_item","payload":{"type":"function_call_output","output":"\#(huge)"}}"#
+    try [meta,started,call,giant].joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8)
+    check(Logs.recent(folder, 12).contains { sameFile($0.0.path, url.path) }, "a rescan finds a new log without a file event")
+    check(Logs.about(url,.codex).id == "desktop", "large desktop metadata still identifies the thread")
+    check(Logs.codexState(url).activity == "Running npm test", "large output cannot hide active command")
+    let root = folder.appendingPathComponent("example repo")
+    try fm.createDirectory(at: root, withIntermediateDirectories: true)
+    let repo = Repository(folder: root.path)
+    _ = try repo.git(["init","-q"])
+    _ = try repo.git(["config","user.name","Test"])
+    _ = try repo.git(["config","user.email","test@example.invalid"])
+    let path = root.appendingPathComponent("file with spaces")
+    try "before\n".write(to: path, atomically: true, encoding: .utf8)
+    _ = try repo.git(["add","."])
+    _ = try repo.git(["commit","-qm","initial"])
+    let hash = try repo.head()
+    let tree = try repo.create("codex", group: "test", base: hash, parent: folder.appendingPathComponent("trees"))
+    let other = Repository(folder: tree.path)
+    check(try repo.trees().contains { sameFile($0, tree.path) }, "creates an isolated checkout")
+    try "after\n".write(toFile: tree.path + "/file with spaces", atomically: true, encoding: .utf8)
+    try "new\n".write(toFile: tree.path + "/-new", atomically: true, encoding: .utf8)
+    let delta = try other.changes()
+    check(delta.files.count == 2 && delta.patch.contains("+after"), "diff includes tracked changes and lists new files")
+    check(try other.changes(file: "-new").patch.contains("+new"), "previews untracked files safely")
+    check(try repo.changes().files.isEmpty, "original remains untouched")
+    check((try? repo.merge(tree)) == nil, "refuses to merge dirty worktrees")
+    _ = try other.git(["add","."])
+    _ = try other.git(["commit","-qm","finished"])
+    try repo.merge(tree)
+    check(try repo.head() == other.head(), "clean fast-forward merge")
+} catch { check(false, "Workspace integration: \(error)") }
+
+let options = [Account.main(.claude),Account.main(.codex)]
+let limits = [Usage(account: "claude",agent: .claude,name: "A",limits: [Limit(name: "Session",used: 75,resets: at(900))]),
+              Usage(account: "codex",agent: .codex,name: "B",limits: [Limit(name: "Session",used: 20,resets: at(14400))])]
+check(Route.quick.pick(options, usage: limits, preferences: [:], now: at(0))?.id == "claude", "quick fixes use a soon-resetting account")
+check(Route.capacity.pick(options, usage: limits, preferences: [:], now: at(0))?.id == "codex", "capacity routing preserves the old default")
+check(Route.build.pick(options, usage: limits, preferences: ["Implementation":"claude"], now: at(0))?.id == "claude", "project preference wins")
+check(!Policy(restricted: true).permits("codex"), "empty restricted project fails closed")
+check(Probe(Live.lines(Array(repeating: call,count: 5).joined(separator: "\n"))).warning != nil, "repeated commands trigger a warning")
+check(Probe(Live.lines(call)).warning == nil, "one command is not a loop")
+let eventStory = Live.story(Live.lines(#"{"payload":{"type":"user_message","message":"Fix the tests"}}"#), .codex)
+check(eventStory.asked == ["Fix the tests"], "event-only Codex threads retain their original objective")
+check(Probe(Live.lines((Array(repeating: call,count: 5) + [started,call]).joined(separator: "\n"))).warning == nil, "previous turns cannot trigger repeat warnings")
+let saved = FlightBook(queue: [Pending(folder: "/tmp", account: "codex", task: "test", date: Date())])
+check((try? JSONDecoder().decode(FlightBook.self, from: JSONEncoder().encode(saved)))?.queue.first?.task == "test", "queue persists")
 check(Status.load(URL(fileURLWithPath: "/nope")) == nil && !round.encoded().isEmpty, "status encodes")
 print(failures == 0 ? "All good" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)

@@ -157,7 +157,7 @@ extension Limit {
     var span: TimeInterval? {
         if name == "Session" { return 5 * 3600 }
         if name.lowercased().hasSuffix("week") { return 7 * 86400 }
-        return ["Day": 86400, "Month": 30 * 86400][name]
+        return ["Day": 86400, "Month": 30.0 * 86400][name]
     }
     /// When it runs out at the pace so far, if that is before it resets.
     func runsOut(_ now: Date = Date()) -> Date? {

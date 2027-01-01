@@ -1,3 +1,4 @@
+import CoreFoundation
 import Foundation
 
 /// A request for approval that you can answer from Perch. The agent's hook is waiting for the
