@@ -12,6 +12,9 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
     @Published private(set) var browsers: [Browser] = []
     @Published var trouble: String?
     @Published private(set) var book = Book()
+    /// What you can approve or deny from here, oldest first.
+    @Published private(set) var asks: [Ask] = []
+    private var askedAt = Date.distantPast
     /// The project each folder belongs to.
     @Published private(set) var places: [String: Place] = [:]
     @Published private(set) var refreshing = false
@@ -42,7 +45,7 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
 
     override init() {
         super.init()
-        prefs.register(defaults: ["notify": true, "notifyDone": false, "notifyLimits": true, "strip": true, "awake": false, "phone": false])
+        prefs.register(defaults: ["notify": true, "notifyDone": false, "notifyLimits": true, "strip": true, "answer": true, "awake": false, "phone": false])
     }
 
     // MARK: Settings
@@ -51,6 +54,11 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
     var notifyDone: Bool { get { prefs.bool(forKey: "notifyDone") } set { objectWillChange.send(); prefs.set(newValue, forKey: "notifyDone") } }
     var notifyLimits: Bool { get { prefs.bool(forKey: "notifyLimits") } set { objectWillChange.send(); prefs.set(newValue, forKey: "notifyLimits"); if newValue { askToNotify() } } }
     var strip: Bool { get { prefs.bool(forKey: "strip") } set { objectWillChange.send(); prefs.set(newValue, forKey: "strip"); changed() } }
+    /// Buttons for approvals. Off means Perch only ever watches.
+    var answer: Bool {
+        get { prefs.bool(forKey: "answer") }
+        set { objectWillChange.send(); prefs.set(newValue, forKey: "answer"); if !newValue { asks.forEach { Ask.write(.pass, $0.id) }; asks = [] } }
+    }
     var awake: Bool { get { prefs.bool(forKey: "awake") } set { objectWillChange.send(); prefs.set(newValue, forKey: "awake"); stayAwake() } }
     var phone: Bool {
         get { prefs.bool(forKey: "phone") }
@@ -139,10 +147,22 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
         let fm = FileManager.default
         try? fm.createDirectory(at: Paths.events, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: Paths.root.path)
+        // Nobody is waiting for answers from last time.
+        try? fm.removeItem(at: Paths.answers)
+        try? fm.createDirectory(at: Paths.answers, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         try? Hooks.script.write(to: Paths.hook, atomically: true, encoding: .utf8)
         try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: Paths.hook.path)
         try? "\(getpid())\n".write(to: Paths.pid, atomically: true, encoding: .utf8)
-        UNUserNotificationCenter.current().delegate = self
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        // Never from a locked screen.
+        let yes = UNNotificationAction(identifier: "allow", title: "Approve", options: [.authenticationRequired])
+        let no = UNNotificationAction(identifier: "deny", title: "Deny", options: [.authenticationRequired])
+        center.setNotificationCategories([UNNotificationCategory(identifier: "ask", actions: [yes, no], intentIdentifiers: [])])
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] n in
+            let app = (n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier
+            MainActor.assumeIsolated { self?.stepAside(app) }
+        }
 
         if let old = Status.load() {
             for s in old.sessions { board.sessions[s.id] = s }
@@ -189,7 +209,7 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
             .sorted { $0.1 < $1.1 }
         guard !dated.isEmpty else { return }
         for (url, date) in dated {
-            if let d = try? Data(contentsOf: url), let e = Event(file: d, from: url.pathExtension) { board.apply(e, at: date) }
+            if let d = try? Data(contentsOf: url), let e = Event(file: d, from: url.pathExtension, named: url.deletingPathExtension().lastPathComponent) { board.apply(e, at: date); take(e, at: date) }
             try? fm.removeItem(at: url)
         }
         publish()
@@ -257,6 +277,62 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
         try? JSONEncoder().encode(book).write(to: Paths.book, options: .atomic)
     }
 
+    // MARK: Answering
+
+    /// Decides whether Perch can offer buttons for this request. If not, the hook lets go at once.
+    private func take(_ e: Event, at date: Date) {
+        guard !e.ticket.isEmpty else { return }
+        guard answer, let ask = Ask(e, at: date), Processes.alive(ask.pid) else { Ask.write(.pass, e.ticket); return }
+        if ask.agent == .codex {
+            // Codex can't show its own prompt while Perch waits. So only wait when you are
+            // looking at something else, and Perch can tell when you come back.
+            guard let home = Processes.app(of: board.sessions[ask.session]?.pid ?? 0), !home.isActive else { Ask.write(.pass, ask.id); return }
+        }
+        Ask.write(.hold, ask.id)
+        asks.append(ask)
+        askedAt = Date()
+    }
+
+    /// You went to the app a Codex chat is in, so Codex should ask you itself.
+    private func stepAside(_ app: Int32?) {
+        guard let app else { return }
+        for a in asks where a.agent == .codex && Processes.app(of: board.sessions[a.session]?.pid ?? 0)?.processIdentifier == app { letGo(a) }
+    }
+    private func letGo(_ a: Ask) {
+        Ask.write(.pass, a.id)
+        asks.removeAll { $0.id == a.id }
+    }
+
+    func letGoOfAll() { asks.forEach(letGo) }
+
+    func decide(_ id: String, _ yes: Bool) {
+        // A request that has just appeared may have moved the buttons under your pointer.
+        guard let a = asks.first(where: { $0.id == id }), Date().timeIntervalSince(askedAt) > 0.7 else { return }
+        asks.removeAll { $0.id == id }
+        guard Processes.alive(a.pid) else { trouble = "That request was already answered in the chat."; settle(a.session); return }
+        Ask.write(yes ? .allow : .deny, id)
+        settle(a.session)
+    }
+
+    /// With nothing left to approve, the chat is working again.
+    private func settle(_ id: String) {
+        guard !asks.contains(where: { $0.session == id }), board.sessions[id]?.phase == .approval else { publish(); return }
+        board.sessions[id]?.phase = .working
+        board.sessions[id]?.detail = ""
+        board.sessions[id]?.since = Date()
+        board.sessions[id]?.waitTool = nil
+        publish()
+    }
+
+    /// A hook that has gone isn't waiting for anything.
+    private func checkAsks() {
+        for a in asks where !Processes.alive(a.pid) {
+            asks.removeAll { $0.id == a.id }
+            // It gives up after half an hour, still unanswered.
+            if Date().timeIntervalSince(a.at) < 1700 { settle(a.session) }
+        }
+    }
+
     private func look() {
         let list = shown
         Task.detached(priority: .utility) {
@@ -284,6 +360,7 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
                 board.sessions[id]?.waitTool = nil
             }
         }
+        checkAsks()
         board.sweep(alive: Processes.alive)
         scan()
         count()
@@ -332,6 +409,8 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
     private var lastTry: [String: Date] = [:]
 
     private func publish() {
+        // Answered in the chat itself. The agent leaves our hook waiting, so let it go.
+        for a in asks where board.sessions[a.session]?.phase != .approval { letGo(a) }
         let list = shown
         let several = Set(Agent.allCases.filter { a in list.filter { $0.agent == a }.count > 1 })
         let chats = board.sessions.values.filter { s in !accounts.contains { $0.id == s.account && $0.hidden } }.map { s in
@@ -428,6 +507,13 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
                 c.body = s.detail
                 c.sound = .default
                 c.threadIdentifier = s.id
+                // Only when the whole request fits, and only one is waiting.
+                let mine = asks.filter { $0.session == s.id }
+                if s.phase == .approval, mine.count == 1, mine[0].brief {
+                    c.body = mine[0].text
+                    c.categoryIdentifier = "ask"
+                    c.userInfo = ["ask": mine[0].id]
+                }
                 try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: s.id, content: c, trigger: nil))
             }
         }
@@ -435,14 +521,19 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
 
     nonisolated func userNotificationCenter(_ c: UNUserNotificationCenter, willPresent n: UNNotification) async -> UNNotificationPresentationOptions { [.banner, .sound] }
     nonisolated func userNotificationCenter(_ c: UNUserNotificationCenter, didReceive r: UNNotificationResponse) async {
-        let id = r.notification.request.identifier
-        await MainActor.run { self.open(id) }
+        let id = r.notification.request.identifier, act = r.actionIdentifier
+        let ask = r.notification.request.content.userInfo["ask"] as? String
+        await MainActor.run {
+            if act == "allow" || act == "deny" { if let ask { self.decide(ask, act == "allow") } }
+            else if act == UNNotificationDefaultActionIdentifier { self.open(id) }
+        }
     }
 
     // MARK: Things you click
 
     func open(_ id: String) {
         guard let s = board.sessions[id] else { return }
+        for a in asks where a.session == id && a.agent == .codex { letGo(a) }
         Opener.open(s, account(s.account, s.agent))
         // An error has nothing to answer, so seeing it is enough.
         if s.phase == .failed { board.sessions[id]?.phase = .done; publish() }
@@ -498,6 +589,10 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
     /// For pictures of the app: made-up chats, nothing saved.
     func pretend(_ s: Status) {
         status = s
+        for x in s.needsYou where x.phase == .approval {
+            let e = ["hook_event_name": "PermissionRequest", "session_id": x.id, "tool_name": "Bash", "tool_input": ["command": x.detail]] as [String: Any]
+            if var e = Event(json: e, from: x.agent.rawValue) { e.ticket = "1-1"; asks = [Ask(e, at: Date())].compactMap { $0 } }
+        }
         accounts = s.usage.map { Account(id: $0.account, agent: $0.agent, name: $0.name, folder: "/tmp") }
         connected = Set(accounts.map(\.id))
         book = .demo

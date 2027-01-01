@@ -40,7 +40,7 @@ enum Hooks {
         var out = without(settings)
         var hooks = out["hooks"] as? [String: Any] ?? [:]
         for (event, matcher) in events(a.agent) {
-            var group: [String: Any] = ["hooks": [["type": "command", "command": "\(command) \(a.agent.rawValue) \(quoted(a.id))", "timeout": event == "SessionEnd" ? 3 : 5] as [String: Any]]]
+            var group: [String: Any] = ["hooks": [["type": "command", "command": "\(command) \(a.agent.rawValue) \(quoted(a.id))\(event == "PermissionRequest" ? " ask" : "")", "timeout": event == "SessionEnd" ? 3 : event == "PermissionRequest" ? 1800 : 5] as [String: Any]]]
             if let matcher { group["matcher"] = matcher }
             hooks[event] = (hooks[event] as? [Any] ?? []) + [group]
         }
@@ -91,16 +91,19 @@ enum Hooks {
         return true
     }
 
-    /// What the agents run. It only leaves a note for the app: it prints nothing, so it can't
-    /// answer for you, and when Perch isn't running it does nothing at all.
+    /// What the agents run. It leaves a note for the app and prints nothing, except when an agent
+    /// asks for approval: then it waits, and passes on the button you press. If Perch isn't
+    /// running, stops, or doesn't reply, it says nothing and the agent asks you itself.
     static let script = """
     #!/bin/sh
-    # Perch: tells the menu bar app what an agent is doing. Safe to delete.
+    # Perch: tells the menu bar app what an agent is doing, and passes on your answer
+    # when you press Approve or Deny there. Safe to delete.
     set -f
     umask 077
     d="${0%/*}"
     agent=$1
     account=$2
+    ask=$3
     app=
     [ -f "$d/pid" ] && read -r app < "$d/pid"
     if [ -n "$PERCH_QUIET" ] || [ -z "$app" ] || ! kill -0 "$app" 2>/dev/null; then cat > /dev/null; exit 0; fi
@@ -112,8 +115,28 @@ enum Hooks {
       case "$*" in *claude*|*codex*|*grok*|node|*/node) pid=$p; tty=$on; break ;; esac
       p=$up; i=$((i + 1))
     done
-    f="$d/events/$$-$(date +%s)"
-    { printf '%s\\t%s\\t%s\\t%s\\n' "$pid" "$tty" "$CLAUDE_CODE_ENTRYPOINT" "$account"; cat; } > "$f.tmp" 2>/dev/null && mv "$f.tmp" "$f.$agent"
+    id="$$-$(date +%s)"
+    f="$d/events/$id"
+    { printf '%s\\t%s\\t%s\\t%s\\t%s\\n' "$pid" "$tty" "$CLAUDE_CODE_ENTRYPOINT" "$account" "$ask"; cat; } > "$f.tmp" 2>/dev/null && mv "$f.tmp" "$f.$agent"
+    [ "$ask" = ask ] || exit 0
+    a="$d/answers/$id"
+    trap 'rm -f "$a"; exit 0' TERM INT HUP
+    i=0
+    while [ "$i" -lt 4400 ]; do
+      said=
+      [ -f "$a" ] && read -r said < "$a"
+      case "$said" in
+        allow) rm -f "$a"; echo '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}'; exit 0 ;;
+        deny) rm -f "$a"; echo '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"Denied from Perch"}}}'; exit 0 ;;
+        hold) ;;
+        "") [ "$i" -ge 8 ] && exit 0 ;;
+        *) break ;;
+      esac
+      kill -0 "$app" 2>/dev/null && kill -0 "$PPID" 2>/dev/null || break
+      sleep 0.4
+      i=$((i + 1))
+    done
+    rm -f "$a"
     exit 0
 
     """

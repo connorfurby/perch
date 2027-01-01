@@ -124,6 +124,17 @@ quiet busy; sleep 5
 screencapture -x build/pictures/real-strip.png
 echo '{"hook_event_name":"StopFailure","session_id":"quiet-1","error":"rate_limit"}' | ~/.perch/hook.sh claude; sleep 1
 open build/Perch.app; sleep 2; screencapture -x build/pictures/real-full.png
+# Before handing it over, a real request: the Approve button has to answer the waiting hook.
+echo '{"hook_event_name":"PermissionRequest","session_id":"smoke-1","cwd":"/tmp","tool_name":"Bash","tool_input":{"command":"echo one\necho two","description":"Count"}}' | ~/.perch/hook.sh claude claude ask > build/answer.txt & hook=$!
+sleep 2; screencapture -x build/pictures/real-ask.png
+build/click 690 322
+for _ in $(seq 6); do kill -0 $hook 2>/dev/null || break; sleep 0.5; done
+grep -q '"behavior":"allow"' build/answer.txt && echo "Clicked: Approve answers the agent" || { echo "FAIL Approve"; exit 1; }
+# Answered in the chat instead: the step finishing has to take the buttons away.
+echo '{"hook_event_name":"PermissionRequest","session_id":"smoke-1","cwd":"/tmp","tool_name":"Bash","tool_input":{"command":"echo three"}}' | ~/.perch/hook.sh claude claude ask > build/answer.txt & hook=$!
+sleep 2; kill -0 $hook
+say '{"hook_event_name":"PostToolUse","session_id":"smoke-1","cwd":"/tmp","tool_name":"Bash"}'; sleep 2
+! kill -0 $hook 2>/dev/null && [ ! -s build/answer.txt ] && echo "Clicked: answering in the chat clears the buttons" || { echo "FAIL stale"; exit 1; }
 build/click 709 348
 for _ in $(seq 10); do grep -q "Carry on" ~/fake/started && break; sleep 1; done
 grep -q "$HOME/site|Carry on" ~/fake/started && grep -q "Paint the door" ~/fake/started && echo "Clicked: Continue hands the chat over" || { echo "FAIL before ""Clicked: Continue hands the chat over"; exit 1; }

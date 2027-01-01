@@ -154,11 +154,12 @@ struct Hint: View {
 
 struct Row: View {
     var session: Session
-    var model: Model
+    @ObservedObject var model: Model
     var close: () -> Void
     @State private var over = false
 
     var body: some View {
+        let asks = model.asks.filter { $0.session == session.id }
         let s = session, needs = s.phase.needsYou, quiet = s.phase == .recent
         VStack(alignment: .leading, spacing: 0) {
         Button { model.open(s.id); close() } label: {
@@ -168,7 +169,7 @@ struct Row: View {
                     Text(s.heading).fontWeight(needs ? .semibold : .medium).lineLimit(1).opacity(quiet ? 0.7 : 1)
                     Text(needs ? "\(s.phase.label) · \(s.place)" : s.phase == .done ? "Your turn · \(s.place)" : s.activity.map { "\($0) · \(s.folder)" } ?? s.place)
                         .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
-                    if needs, !s.detail.isEmpty {
+                    if needs, !s.detail.isEmpty, asks.isEmpty {
                         Text(s.detail)
                             .font(.system(size: 11, design: s.phase == .approval ? .monospaced : .default))
                             .lineLimit(3).multilineTextAlignment(.leading)
@@ -189,6 +190,7 @@ struct Row: View {
         }
         .buttonStyle(.plain)
         .onHover { over = $0 }
+        ForEach(asks) { a in Request(ask: a, model: model).padding(.leading, 48).padding(.trailing, 10).padding(.bottom, 8) }
         // Out of room here, so offer the account with the most left.
         if s.hitLimit, let a = model.best(besides: s.account) {
             Button("Continue in \(a.name)") { model.handOff(s, to: a); close() }
@@ -204,6 +206,35 @@ struct Row: View {
             if !s.cwd.isEmpty { Button("Show Folder") { NSWorkspace.shared.open(URL(fileURLWithPath: s.cwd)) } }
             if !quiet { Button(needs ? "Already Handled" : "Hide") { model.dismiss(s) } }
         }
+    }
+}
+
+/// Everything an agent wants to do, and the two buttons.
+private struct Request: View {
+    var ask: Ask
+    var model: Model
+
+    var body: some View {
+        let lines = ask.text.components(separatedBy: "\n").count, long = lines > 7 || ask.text.count > 260
+        VStack(alignment: .leading, spacing: 7) {
+            if !ask.reason.isEmpty { Text(ask.reason).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+            Group {
+                if long { ScrollView(.vertical) { words }.frame(height: 130) } else { words }
+            }
+            .background(Color.wash(0.15), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            if long { Text("\(lines) line\(lines == 1 ? "" : "s"). Scroll to read it all.").font(.system(size: 11)).foregroundStyle(.orange) }
+            HStack(spacing: 8) {
+                Button("Approve") { model.decide(ask.id, true) }.buttonStyle(.borderedProminent)
+                Button("Deny") { model.decide(ask.id, false) }.buttonStyle(.bordered)
+            }
+            .buttonBorderShape(.capsule).controlSize(.small)
+        }
+    }
+
+    private var words: some View {
+        Text(ask.text).font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 8).padding(.vertical, 5).frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -289,7 +320,7 @@ private struct Connect: View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Connect to see live chats").font(.system(size: 14, weight: .semibold))
-                Text("Perch adds a small hook to each tool's settings. It only listens, and you can remove it any time.")
+                Text("Perch adds a small hook to each tool's settings. It tells Perch what is going on and passes on your answers. You can remove it any time.")
                     .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             ForEach(missing) { a in
@@ -334,6 +365,7 @@ private struct Settings: View {
         }
         VStack(spacing: 12) {
             toggle("Tell me when I'm needed", "Approvals, questions and errors", $model.notify)
+            toggle("Approve from Perch", "Buttons for Claude Code and Codex", $model.answer)
             toggle("Tell me when a chat finishes", nil, $model.notifyDone)
             toggle("Tell me about limits", "Nearly used up, or ready again", $model.notifyLimits)
             toggle("Floating card", "Stays on screen while agents work", $model.strip)

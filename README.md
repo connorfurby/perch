@@ -32,6 +32,11 @@ minutes.
 - **Now.** Every chat on this Mac as it happens: what each agent is doing ("Editing
   index.html"), what waits for you, and how much of each limit is left. If you would run out
   before a limit resets, it says when.
+- **Approve and Deny.** For Claude Code and Codex, a request shows everything the agent wants
+  to run or change, with both buttons. You can still answer in the chat; the first answer wins.
+  Codex hides its own prompt while Perch waits, so Perch steps aside when you are in that
+  window. Short requests also have buttons in the notification. Plans, questions and very long
+  requests are answered in the chat. Turn it off with "Approve from Perch" in settings.
 - **Projects.** Chats grouped by project across all your accounts and tools. Copies and
   worktrees of one repository count as one project. Join puts any two together by hand. It
   warns you when two agents work in the same folder.
@@ -82,8 +87,10 @@ if told to. An account in Perch is one of those folders:
 | `Tests/` | `main.swift` tests the logic, `smoke.sh` runs the built app, `pictures.sh` photographs it |
 
 - **Chats.** Each tool can run a command when something happens (a hook). Perch's drops a note
-  in `~/.perch/events`, which the app reads at once. It prints nothing, so it can't approve or
-  change anything, and does nothing when Perch is closed. Perch also reads the chat files each
+  in `~/.perch/events`, which the app reads at once. Only a request for approval waits for a
+  reply, in `~/.perch/answers`: it says "allow" or "deny" when you press the button and nothing
+  otherwise, and then the agent asks you itself. It does nothing when Perch is closed.
+  Perch also reads the chat files each
   tool writes (`Core/Live.swift` and `App/Watch.swift`), so chats show up without hooks. Hooks
   are still what makes approvals and questions reliable.
 - **Projects and time** are kept in `~/.perch/book.json`, only on this Mac: 30 days of projects
@@ -102,5 +109,5 @@ if told to. An account in Perch is one of those folders:
 
 - Chats on the ChatGPT, Claude and Grok websites and phone apps, and cloud tasks. None of them
   tells other apps what is running.
-- When you approve something that isn't a command, the chat says "Needs approval" until that
-  step finishes. Right-click it for "Already Handled".
+- Grok Build has no way for another app to approve something, so it gets no buttons. If a chat
+  says "Needs approval" after you answered it, right-click it for "Already Handled".

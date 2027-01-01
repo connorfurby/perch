@@ -153,12 +153,13 @@ try? FileManager.default.removeItem(at: home)
 let dir = FileManager.default.temporaryDirectory.appendingPathComponent("perch hook \(getpid())")
 try! FileManager.default.createDirectory(at: dir.appendingPathComponent("events"), withIntermediateDirectories: true)
 try! Hooks.script.write(to: dir.appendingPathComponent("hook.sh"), atomically: true, encoding: .utf8)
-func runHook() -> (String, Int32) {
+func runHook(_ more: [String] = [], _ meanwhile: () -> Void = {}) -> (String, Int32) {
     let p = Process(), i = Pipe(), o = Pipe()
-    p.executableURL = URL(fileURLWithPath: "/bin/sh"); p.arguments = [dir.appendingPathComponent("hook.sh").path, "claude", "claude-2"]
+    p.executableURL = URL(fileURLWithPath: "/bin/sh"); p.arguments = [dir.appendingPathComponent("hook.sh").path, "claude", "claude-2"] + more
     p.standardInput = i; p.standardOutput = o
     try! p.run()
     i.fileHandleForWriting.write(Data(#"{"hook_event_name":"Stop","session_id":"h","last_assistant_message":"a\nb"}"#.utf8)); try! i.fileHandleForWriting.close()
+    meanwhile()
     let out = String(decoding: o.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
     p.waitUntilExit()
     return (out, p.terminationStatus)
@@ -169,7 +170,40 @@ try! "\(getpid())\n".write(to: dir.appendingPathComponent("pid"), atomically: tr
 r = runHook(); check(r.0 == "" && r.1 == 0 && notes().count == 1, "with Perch open it leaves one note and prints nothing")
 let note = notes().first.flatMap { Event(file: try! Data(contentsOf: $0), from: $0.pathExtension) }
 check(note?.session == "h" && note?.account == "claude-2", "which the app can read, account and all")
+let answers = dir.appendingPathComponent("answers")
+try! FileManager.default.createDirectory(at: answers, withIntermediateDirectories: true)
+func asked(_ say: Ask.Answer?) -> String {
+    for n in notes() { try! FileManager.default.removeItem(at: n) }
+    return runHook(["ask"]) {
+        while notes().filter({ $0.pathExtension == "claude" }).isEmpty { usleep(20_000) }
+        guard let say else { return }
+        let n = notes()[0], id = n.deletingPathExtension().lastPathComponent
+        check(Event(file: try! Data(contentsOf: n), from: "claude", named: id)?.ticket == id, "the note says someone is waiting")
+        Ask.write(.hold, id, in: answers); usleep(600_000); Ask.write(say, id, in: answers)
+    }.0
+}
+check(asked(.allow).contains(#""behavior":"allow""#), "Approve reaches the agent")
+check(asked(.deny).contains(#""behavior":"deny""#), "so does Deny")
+check(asked(.pass) == "", "leaving it to the agent says nothing")
+check(asked(nil) == "", "and if Perch doesn't reply, the agent asks by itself")
+check(try! FileManager.default.contentsOfDirectory(atPath: answers.path).isEmpty, "no answers are left lying around")
 try? FileManager.default.removeItem(at: dir)
+
+// What you are asked to approve
+check(Ask.full("Bash", ["command": "echo hi\nrm -rf ~/x", "description": "Say hi"]) == "echo hi\nrm -rf ~/x", "every line of a command shows")
+check(Ask.full("Bash", ["command": "ls", "dangerouslyDisableSandbox": true, "run_in_background": false]) == "ls\ndangerouslyDisableSandbox: yes", "so does leave to skip the sandbox")
+check(Ask.full("Edit", ["file_path": "/a/b.txt", "old_string": "1", "new_string": "2\n3"]) == "Edit\n/a/b.txt\n- 1\n+ 2\n+ 3", "and what an edit changes")
+check(Ask.plain("a\u{202E}b\u{1B}c") == "a⟨U+202E⟩b⟨U+1B⟩c", "hidden characters are spelled out")
+func ask(_ tool: String, _ text: String = "ls") -> Ask? {
+    var e = Event(json: ["hook_event_name": "PermissionRequest", "session_id": "s", "tool_name": tool, "tool_input": ["command": text]], from: "claude")!
+    e.ticket = "4321-9"
+    return Ask(e, at: Date())
+}
+check(ask("Bash")?.pid == 4321 && ask("Bash")?.brief == true && ask("Bash", "a\nb")?.brief == false, "a notification only offers buttons when all of it fits")
+check(ask("ExitPlanMode") == nil && ask("AskUserQuestion") == nil, "plans and questions are answered in the chat")
+check(ask("Bash", String(repeating: "x", count: 30_000)) == nil, "and so is anything too long to read")
+let rules = (on["hooks"] as! [String: Any])["PermissionRequest"] as! [[String: Any]], rule = (rules.last!["hooks"] as! [[String: Any]])[0]
+check((rule["command"] as! String).hasSuffix(" ask") && rule["timeout"] as? Int == 1800, "only approvals wait")
 
 let round = Status.demo
 check(Status.load(URL(fileURLWithPath: "/nope")) == nil && !round.encoded().isEmpty, "status encodes")

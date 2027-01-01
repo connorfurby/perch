@@ -143,6 +143,7 @@ enum Paths {
     static let root = home.appendingPathComponent(".perch")
     static let status = root.appendingPathComponent("status.json")
     static let events = root.appendingPathComponent("events")
+    static let answers = root.appendingPathComponent("answers")
     static let hook = root.appendingPathComponent("hook.sh")
     static let book = root.appendingPathComponent("book.json")
     static let accounts = root.appendingPathComponent("accounts.json")

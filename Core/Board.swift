@@ -10,6 +10,8 @@ struct Event {
     var tty = ""
     var entry = ""
     var account = ""
+    /// Set when the hook is waiting for an answer.
+    var ticket = ""
 
     func text(_ keys: String...) -> String {
         for k in keys { if let s = json[k] as? String, !s.isEmpty { return s } }
@@ -17,7 +19,7 @@ struct Event {
     }
 
     /// The file is one line of tab-separated facts about the process, then the agent's JSON.
-    init?(file: Data, from source: String) {
+    init?(file: Data, from source: String, named: String = "") {
         guard let cut = file.firstIndex(of: 10),
               let json = (try? JSONSerialization.jsonObject(with: file[(cut + 1)...])) as? [String: Any]
         else { return nil }
@@ -28,6 +30,7 @@ struct Event {
         entry = head.count > 2 ? head[2] : ""
         // When Grok runs Claude's hook, the account named there is Claude's.
         if agent.rawValue == source, head.count > 3 { account = head[3] }
+        if head.count > 4, head[4] == "ask" { ticket = named }
     }
 
     init?(json: [String: Any], from source: String) {

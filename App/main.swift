@@ -26,7 +26,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    func applicationWillTerminate(_ n: Notification) { if item != nil { model.saveBook(); try? FileManager.default.removeItem(at: Paths.pid) } }
+    func applicationWillTerminate(_ n: Notification) { if item != nil { model.saveBook(); model.letGoOfAll(); try? FileManager.default.removeItem(at: Paths.pid) } }
     func applicationShouldHandleReopen(_ a: NSApplication, hasVisibleWindows: Bool) -> Bool { show(); return false }
 
     /// perch://session/<id> from the desktop widget. Only chats Perch already knows open.
