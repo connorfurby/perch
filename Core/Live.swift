@@ -16,6 +16,7 @@ struct Seen: Equatable {
     var transcript = ""
     /// From a live status file, not worked out from a log.
     var sure = false
+    var turn: String?
 }
 
 enum Live {
@@ -47,6 +48,7 @@ enum Live {
         var activity: String?
         var said = ""
         var failed = false
+        var turn: String?
     }
 
     static func claudeTail(_ all: [Line]) -> Tail {
@@ -72,6 +74,7 @@ enum Live {
         var t = Tail()
         for l in all.reversed() {
             guard let p = l["payload"] as? Line, let type = p["type"] as? String else { continue }
+            if t.turn == nil { t.turn = p["turn_id"] as? String }
             switch type {
             case "user_message", "task_started", "turn_started": if t.busy == nil { t.busy = true }; return t
             case "task_complete", "turn_complete", "turn_completed": if t.busy == nil { t.busy = false; t.said = p["last_agent_message"] as? String ?? "" }
@@ -81,6 +84,8 @@ enum Live {
                     t.busy = false
                     t.said = (p["content"] as? [Line])?.last?["text"] as? String ?? ""
                 }
+            case "item_started", "item_completed", "agent_reasoning", "exec_command_output_delta", "patch_apply_begin", "patch_apply_end":
+                t.busy = t.busy ?? true
             case "agent_message":
                 if p["phase"] as? String == "final_answer", t.busy == nil {
                     t.busy = false
@@ -216,7 +221,9 @@ extension Board {
             s.phase = p; s.detail = detail; s.since = x.at; s.waitTool = nil; s.waitAgent = nil
         }
         // A log is still being written for a moment after its hook has said "done".
-        let newer = x.at > s.since.addingTimeInterval(x.sure ? 0.5 : 3)
+        let nextTurn = x.agent == .codex && x.turn != nil && x.turn != s.codexTurn && x.at >= s.since
+        if let turn = x.turn, x.at >= s.since { s.codexTurn = turn }
+        let newer = nextTurn || x.at > s.since.addingTimeInterval(x.sure ? 0.5 : 3)
         let fresh = known == nil || (s.phase == .recent && s.muted != true)
         switch x.phase {
         case .working:
@@ -224,11 +231,11 @@ extension Board {
             let held = s.phase.needsYou && s.waitTool != nil && !x.sure
             if s.phase != .working, fresh || (newer && !held) { move(.working, ""); s.muted = nil }
         case .approval, .question, .failed:
-            if !s.phase.needsYou, fresh || newer || (x.agent == .codex && x.at > s.since) { move(x.phase, x.detail) }
+            if !s.phase.needsYou, fresh || newer || (x.agent == .codex && x.at >= s.since) { move(x.phase, x.detail) }
         case .done:
             let (phase, words) = Board.finish(x.detail)
             if fresh { move(.done, words) }
-            else if s.phase == .working, newer || (x.agent == .codex && x.at > s.since) { move(phase, words) }
+            else if s.phase == .working, newer || (x.agent == .codex && x.at >= s.since) { move(phase, words) }
             else if s.phase.needsYou, s.waitTool != nil, x.sure, newer { move(.done, "") }
         case .recent:
             if s.pid == 0, s.phase == .working || s.phase == .done { move(.recent, "") }

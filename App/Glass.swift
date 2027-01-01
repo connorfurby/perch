@@ -58,6 +58,7 @@ extension View {
 @MainActor
 final class Floating: NSPanel {
     static let edge: CGFloat = 14
+    private var generation = 0
     private var anchor = NSPoint.zero
     private var room: CGFloat = 800
     private var watch: Any?
@@ -77,13 +78,16 @@ final class Floating: NSPanel {
     override func cancelOperation(_ sender: Any?) { dismiss() }
 
     /// Shows a view with its top right corner below a point, as tall as it needs to be.
-    func present(below button: NSRect, on screen: NSScreen, _ view: (_ room: CGFloat, _ resize: @escaping (CGFloat) -> Void) -> AnyView) {
-        let area = screen.visibleFrame, width: CGFloat = 340 + Floating.edge * 2
+    func present(below button: NSRect, on screen: NSScreen, width: CGFloat = 340 + Floating.edge * 2, _ view: (_ room: CGFloat, _ resize: @escaping (CGFloat) -> Void) -> AnyView) {
+        if let watch { NSEvent.removeMonitor(watch); self.watch = nil }
+        generation += 1
+        let revision = generation
+        let area = screen.visibleFrame
         let x = min(max(button.midX - width / 2, area.minX), area.maxX - width)
         anchor = NSPoint(x: x, y: min(button.minY, area.maxY) - 2)
         room = anchor.y - area.minY
-        alphaValue = 0
-        let host = NSHostingView(rootView: view(room) { [weak self] h in self?.resize(h, width) })
+        if !isVisible { alphaValue = 0 }
+        let host = NSHostingView(rootView: view(room) { [weak self] h in guard let self, revision == self.generation else { return }; self.resize(h, width) })
         host.sizingOptions = []
         contentView = host
         setFrame(NSRect(x: anchor.x, y: anchor.y - 600, width: width, height: 600), display: true)
@@ -100,8 +104,21 @@ final class Floating: NSPanel {
         if alphaValue < 1 { animator().alphaValue = 1 }
     }
 
+    func presentTools(_ model: Model, below button: NSRect, on screen: NSScreen) {
+        let width = min(604, screen.visibleFrame.width)
+        present(below: button, on: screen, width: width) { room, resize in
+            let height = min(room, 666)
+            return AnyView(Dashboard(model: model, draft: model.mission.draft)
+                .frame(width: width - 24, height: height - 26)
+                .glass(24)
+                .padding(.horizontal, 12).padding(.top, 5).padding(.bottom, 21)
+                .onAppear { DispatchQueue.main.async { resize(height) } })
+        }
+    }
+
     func dismiss() {
         guard isVisible else { return }
+        generation += 1
         if let watch { NSEvent.removeMonitor(watch) }
         watch = nil
         orderOut(nil)

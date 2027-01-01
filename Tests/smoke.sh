@@ -163,4 +163,18 @@ grep -q '"activity":"Running npm test"' ~/.perch/status.json
 echo '{"type":"event_msg","payload":{"type":"task_complete","last_agent_message":"Desktop finished"}}' >> "$log"
 for _ in $(seq 30); do grep -q '"detail":"Desktop finished"' ~/.perch/status.json && break; sleep 1; done
 grep -q '"detail":"Desktop finished"' ~/.perch/status.json
+# A desktop turn that never writes a JSONL file must also appear and finish.
+sqlite3 ~/.codex/state_5.sqlite <<'SQL'
+CREATE TABLE threads (id, cwd, title, rollout_path, source, archived, updated_at);
+INSERT INTO threads VALUES ('db-only','/tmp','Database only','','vscode',0,unixepoch());
+SQL
+sqlite3 ~/.codex/thread_history_1.sqlite <<'SQL'
+CREATE TABLE thread_turns(thread_id,status,started_at,completed_at,turn_id,rollout_ordinal);
+INSERT INTO thread_turns VALUES('db-only','inProgress',unixepoch(),NULL,'new',1);
+SQL
+for _ in $(seq 10); do grep -q '"id":"db-only"[^}]*"phase":"working"' ~/.perch/status.json && break; sleep 1; done
+grep -q '"id":"db-only"[^}]*"phase":"working"' ~/.perch/status.json
+sqlite3 ~/.codex/thread_history_1.sqlite "UPDATE thread_turns SET status='completed',completed_at=unixepoch()"
+for _ in $(seq 10); do grep -q '"id":"db-only"[^}]*"phase":"done"' ~/.perch/status.json && break; sleep 1; done
+grep -q '"id":"db-only"[^}]*"phase":"done"' ~/.perch/status.json
 kill "$(cat ~/.perch/pid)"

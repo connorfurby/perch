@@ -17,7 +17,7 @@ enum Page: String, CaseIterable, Identifiable {
         switch self {
         case .overview: return "square.grid.2x2"
         case .launch: return "paperplane"
-        case .changes: return "plusminus.square"
+        case .changes: return "arrow.left.arrow.right.square"
         case .relay: return "arrow.left.arrow.right"
         case .race: return "flag.checkered"
         case .workflow: return "point.3.connected.trianglepath.dotted"
@@ -31,26 +31,11 @@ enum Page: String, CaseIterable, Identifiable {
 }
 
 @MainActor
-final class MissionWindow {
-    unowned let model: Model
-    private var window: NSWindow?
+final class MenuNavigation {
     let draft = Draft()
-    init(model: Model) { self.model = model }
+    var present: () -> Void = {}
+    var back: () -> Void = {}
     func show(_ page: Page = .overview, folder: String = "", session: Session? = nil, account: String = "") {
-        if window == nil {
-            let w = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 1040, height: 720),
-                styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
-            w.title = "Perch"
-            w.titlebarAppearsTransparent = true
-            w.isReleasedWhenClosed = false
-            w.collectionBehavior = .fullScreenPrimary
-            w.minSize = NSSize(width: 840, height: 540)
-            w.contentView = NSHostingView(rootView: Dashboard(model: model, draft: draft))
-            w.center()
-            w.setFrameAutosaveName("Mission")
-            window = w
-        }
         draft.page = page
         if !folder.isEmpty { draft.select(folder) }
         if let session { draft.session = session }
@@ -59,8 +44,7 @@ final class MissionWindow {
             draft.brief = ""
             draft.prepare(session)
         }
-        NSApp.activate(ignoringOtherApps: true)
-        window?.makeKeyAndOrderFront(nil)
+        present()
     }
 }
 

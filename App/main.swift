@@ -6,6 +6,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
     let model = Model()
     let window = Floating()
     lazy var strip = Strip(model)
+    private var expanded = false
     private var closedAt = Date.distantPast
     var item: NSStatusItem!
 
@@ -15,7 +16,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.button?.target = self
         item.button?.action = #selector(toggle)
-        window.closed = { [weak self] in self?.closedAt = Date(); self?.draw() }
+        window.closed = { [weak self] in self?.expanded = false; self?.closedAt = Date(); self?.draw() }
         Shortcut.listen { [weak self] in self?.toggle() }
         model.changed = { [weak self] in self?.draw() }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
@@ -33,6 +34,8 @@ final class Delegate: NSObject, NSApplicationDelegate {
         menu.addItem(editItem); editItem.submenu = edit
         NSApp.mainMenu = menu
         NSApp.servicesProvider = self
+        model.mission.present = { [weak self] in self?.show(tools: true) }
+        model.mission.back = { [weak self] in self?.show() }
         model.start()
         draw()
         if !UserDefaults.standard.bool(forKey: "opened") {
@@ -65,10 +68,15 @@ final class Delegate: NSObject, NSApplicationDelegate {
         if Date().timeIntervalSince(closedAt) > 0.2 { show() }
     }
 
-    func show() {
-        guard let b = item?.button, let w = b.window, !window.isVisible else { return }
-        model.refresh()
+    func show(tools: Bool = false) {
+        guard let b = item?.button, let w = b.window, !window.isVisible || tools != expanded else { return }
+        expanded = tools
+        if !window.isVisible { model.refresh() }
         strip.update(hide: true)
+        if tools {
+            window.presentTools(model, below: w.convertToScreen(b.convert(b.bounds, to: nil)), on: w.screen ?? NSScreen.main ?? NSScreen.screens[0])
+            return
+        }
         window.present(below: w.convertToScreen(b.convert(b.bounds, to: nil)), on: w.screen ?? NSScreen.main ?? NSScreen.screens[0]) { room, resize in
             AnyView(Panel(model: model, room: room, resize: resize, close: { [weak window] in window?.dismiss() }))
         }
@@ -174,12 +182,35 @@ enum Pictures {
         back.contentView = NSHostingView(rootView: LinearGradient(colors: dark ? [.indigo, .black, .teal] : [.cyan, .blue, .pink, .orange], startPoint: .topLeading, endPoint: .bottomTrailing).ignoresSafeArea())
         back.orderFront(nil)
         let m = Model()
-        m.pretend(.demo)
+        var demo = Status.demo
+        if which == "island" {
+            UserDefaults.standard.register(defaults: ["island": true, "strip": true, "streamer": false])
+            demo.sessions = Array(demo.list(.working).prefix(1))
+        }
+        m.pretend(demo)
         let w = Floating()
         if which.hasPrefix("mission") {
-            m.mission.show(.overview)
-            stageWindows = [back]
+            w.presentTools(m, below: NSRect(x: screen.visibleFrame.maxX - 85, y: screen.visibleFrame.maxY, width: 24, height: 22), on: screen)
+            stageWindows = [back, w]
             stageModel = m
+            return
+        }
+        if which == "island" {
+            let island = Strip(m)
+            stageWindows = [back, island]
+            island.update(hide: false)
+            if ProcessInfo.processInfo.environment["CI"] == "true" {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                    let point = CGPoint(x: island.frame.midX, y: screen.frame.maxY - island.frame.midY)
+                    CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
+                    guard island.frame.width >= 350, island.frame.height >= 80 else {
+                        print("Island failed to expand: \(island.frame)")
+                        exit(1)
+                    }
+                }
+            }
             return
         }
         if which.hasPrefix("strip") {

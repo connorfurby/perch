@@ -50,6 +50,7 @@ struct Session: Codable, Identifiable, Equatable {
     var branch: String?
     /// You hid it. It comes back when it starts working again.
     var muted: Bool?
+    var codexTurn: String?
 
     /// Runs on Anthropic's computers, not on this Mac.
     var isCloud: Bool { entry == "cloud" }

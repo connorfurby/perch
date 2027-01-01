@@ -57,7 +57,7 @@ struct Appearance: View {
                     Text("Terminal").tag("terminal.fill")
                     Text("Activity").tag("waveform.path.ecg")
                 }
-                Toggle("Compact dashboard", isOn: $dense)
+                Toggle("Compact menu", isOn: $dense)
                 Toggle("Animated pixel agents", isOn: $pixels)
                 Toggle("Streamer mode", isOn: $privacy)
                 Text("Hides details in Perch windows and new notifications. Widgets, Terminal and previous notifications remain visible.")
