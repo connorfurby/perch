@@ -27,6 +27,9 @@ jobs:
           wait $tests && cat test.log || { cat test.log; exit 1; }
       - run: bash Tests/smoke.sh
       - run: bash Tests/pictures.sh
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with: { name: failed, path: build/pictures, retention-days: 1 }
       - name: Pack
         run: cd build && ditto -c -k --keepParent Perch.app Perch.zip && ditto -c -k --norsrc --keepParent pictures pictures.zip
       - uses: actions/upload-artifact@v4

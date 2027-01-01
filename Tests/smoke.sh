@@ -127,7 +127,7 @@ open build/Perch.app; sleep 2; screencapture -x build/pictures/real-full.png
 # Before handing it over, a real request: the Approve button has to answer the waiting hook.
 echo '{"hook_event_name":"PermissionRequest","session_id":"smoke-1","cwd":"/tmp","tool_name":"Bash","tool_input":{"command":"echo one\necho two","description":"Count"}}' | ~/.perch/hook.sh claude claude ask > build/answer.txt & hook=$!
 sleep 2; screencapture -x build/pictures/real-ask.png
-build/click 690 322
+build/click 690 382
 for _ in $(seq 6); do kill -0 $hook 2>/dev/null || break; sleep 0.5; done
 grep -q '"behavior":"allow"' build/answer.txt && echo "Clicked: Approve answers the agent" || { echo "FAIL Approve"; exit 1; }
 # Answered in the chat instead: the step finishing has to take the buttons away.

@@ -320,7 +320,7 @@ private struct Connect: View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Connect to see live chats").font(.system(size: 14, weight: .semibold))
-                Text("Perch adds a small hook to each tool's settings. It tells Perch what is going on and passes on your answers. You can remove it any time.")
+                Text("Adds a small hook to each tool's settings, to see chats and pass on your answers. Remove it any time.")
                     .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             ForEach(missing) { a in
