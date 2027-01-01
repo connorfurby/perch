@@ -243,6 +243,11 @@ shortTurn.observe(Seen(id: "short",agent: .codex,account: "codex",phase: .workin
 shortTurn.observe(Seen(id: "short",agent: .codex,account: "codex",phase: .done,at: at(1)))
 check(shortTurn.sessions["short"]?.phase == .done, "a one-second Codex turn ends without another write")
 
+// Git and Foundation can report different paths for the same temporary directory on macOS.
+func sameFile(_ first: String, _ second: String) -> Bool {
+    var a = stat(), b = stat()
+    return stat(first, &a) == 0 && stat(second, &b) == 0 && a.st_dev == b.st_dev && a.st_ino == b.st_ino
+}
 let folder = fm.temporaryDirectory.appendingPathComponent("perch test " + UUID().uuidString).resolvingSymlinksInPath()
 do {
     try fm.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -255,7 +260,7 @@ do {
     let meta = #"{"type":"session_meta","payload":{"id":"desktop","cwd":"/app","instructions":"\#(huge)"}}"#
     let giant = #"{"type":"response_item","payload":{"type":"function_call_output","output":"\#(huge)"}}"#
     try [meta,started,call,giant].joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8)
-    check(Logs.recent(folder, 12).first?.0 == url, "a rescan finds a new log without a file event")
+    check(Logs.recent(folder, 12).contains { sameFile($0.0.path, url.path) }, "a rescan finds a new log without a file event")
     check(Logs.about(url,.codex).id == "desktop", "large desktop metadata still identifies the thread")
     check(Logs.codexState(url).activity == "Running npm test", "large output cannot hide active command")
     let root = folder.appendingPathComponent("example repo")
@@ -271,7 +276,7 @@ do {
     let hash = try repo.head()
     let tree = try repo.create("codex", group: "test", base: hash, parent: folder.appendingPathComponent("trees"))
     let other = Repository(folder: tree.path)
-    check(try repo.trees().contains(tree.path), "creates an isolated checkout")
+    check(try repo.trees().contains { sameFile($0, tree.path) }, "creates an isolated checkout")
     try "after\n".write(toFile: tree.path + "/file with spaces", atomically: true, encoding: .utf8)
     try "new\n".write(toFile: tree.path + "/-new", atomically: true, encoding: .utf8)
     let delta = try other.changes()
