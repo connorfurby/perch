@@ -49,8 +49,8 @@ sleep 1
 say '{"hook_event_name":"PermissionRequest","session_id":"smoke-1","cwd":"/tmp","tool_name":"Bash","tool_input":{"command":"echo hello"}}'
 sleep 3
 cat ~/.perch/status.json; echo
-grep -q '"activity":"Editing door.css"' ~/.perch/status.json && echo "Clicked: saw a chat no hook mentioned"
-grep -q '"project":"github.com/me/site"' ~/.perch/status.json || grep -q 'github.com\\/me\\/site' ~/.perch/status.json && echo "Clicked: knows its project"
+grep -q '"activity":"Editing door.css"' ~/.perch/status.json && echo "Clicked: saw a chat no hook mentioned" || { echo "FAIL before ""Clicked: saw a chat no hook mentioned"; exit 1; }
+grep -q '"project":"github.com/me/site"' ~/.perch/status.json || grep -q 'github.com\\/me\\/site' ~/.perch/status.json && echo "Clicked: knows its project" || { echo "FAIL before ""Clicked: knows its project"; exit 1; }
 grep -q '"phase":"approval"' ~/.perch/status.json
 grep -q '"title":"Say hello"' ~/.perch/status.json
 [ -z "$(ls ~/.perch/events)" ]
@@ -58,15 +58,20 @@ ps -o rss=,%cpu=,time= -p "$(cat ~/.perch/pid)" | awk '{print "Memory " int($1/1
 screencapture -x build/pictures/real.png || true
 echo "Widget: $(pluginkit -m -i com.connorfurby.perch.widget -v || true)"
 for _ in $(seq 20); do grep -q '"used":37' ~/.perch/status.json && break; sleep 1; done
-grep -q '"used":37' ~/.perch/status.json && echo "Clicked: Grok answered for itself"
-[ "$(cat ~/fake/asked)" = "1 -p /usage --no-session-persistence" ] && echo "Clicked: Claude was asked to renew"
+grep -q '"used":37' ~/.perch/status.json && echo "Clicked: Grok answered for itself" || { echo "FAIL before ""Clicked: Grok answered for itself"; exit 1; }
+[ "$(cat ~/fake/asked)" = "1 -p /usage --no-session-persistence" ] && echo "Clicked: Claude was asked to renew" || { echo "FAIL before ""Clicked: Claude was asked to renew"; exit 1; }
 grep -q "Signed out" ~/.perch/status.json
 screencapture -x build/pictures/signedout.png
 # Press the real buttons: Connect has to reach Claude Code's settings, then open settings.
 cat > build/click.swift <<'S'
 import CoreGraphics
 import Foundation
-let p = CGPoint(x: Double(CommandLine.arguments[1])!, y: Double(CommandLine.arguments[2])!)
+// The panel hangs under the menu bar icon, which isn't in the same place on every Mac. The
+// numbers are for a panel whose right edge is at 955.
+let all = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
+let panel = all.filter { $0["kCGWindowOwnerName"] as? String == "Perch" }.compactMap { $0["kCGWindowBounds"] as? [String: Double] }.first { $0["Width"] == 368 }
+guard let panel else { print("The panel isn't open"); exit(1) }
+let p = CGPoint(x: Double(CommandLine.arguments[1])! + panel["X"]! + 368 - 955, y: Double(CommandLine.arguments[2])!)
 for t in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
     CGEvent(mouseEventSource: nil, mouseType: t, mouseCursorPosition: p, mouseButton: .left)?.post(tap: .cghidEventTap)
     usleep(120_000)
@@ -86,7 +91,7 @@ S
 swiftc build/click.swift -o build/click & swiftc build/type.swift -o build/type; wait $!
 build/click 893 217; sleep 1
 screencapture -x build/pictures/connected.png
-grep -q '/.perch/hook.sh claude claude' ~/.claude/settings.json && echo "Clicked: Connect works"
+grep -q '/.perch/hook.sh claude claude' ~/.claude/settings.json && echo "Clicked: Connect works" || { echo "FAIL before ""Clicked: Connect works"; exit 1; }
 for spot in "770 97 projects" "883 97 today"; do set -- $spot; build/click $1 $2; sleep 1; screencapture -x build/pictures/real-$3.png; done
 build/click 923 55; sleep 1
 screencapture -x build/pictures/clicked.png
@@ -108,13 +113,12 @@ rm ~/.claude/perch-secret
 [ "$got" = "Locked-down read: Say hello, other files: blocked" ]
 du -sh build/Perch.app
 quiet idle; sleep 5
-grep -o '"id":"quiet-1"[^}]*"phase":"done"' ~/.perch/status.json >/dev/null && echo "Clicked: and saw it finish"
+grep -o '"id":"quiet-1"[^}]*"phase":"done"' ~/.perch/status.json >/dev/null && echo "Clicked: and saw it finish" || { echo "FAIL before ""Clicked: and saw it finish"; exit 1; }
 build/click 923 55; sleep 1; build/click 877 55; sleep 1; screencapture -x build/pictures/real-plus.png
 build/type "Say \"hi\" \$HOME"; sleep 1; screencapture -x build/pictures/real-compose.png
 build/type $'\n'
 for _ in $(seq 15); do [ -f ~/fake/started ] && break; sleep 1; done
-echo "Clicked: sent $(cat ~/fake/started)"
-grep -qF '|Say "hi" $HOME' ~/fake/started && echo "Clicked: a typed task reached an agent"
+grep -qF '|Say "hi" $HOME' ~/fake/started && echo "Clicked: a typed task reached an agent" || { echo "FAIL before ""Clicked: a typed task reached an agent"; exit 1; }
 osascript -e 'quit app "Terminal"' || pkill Terminal || true
 quiet busy; sleep 5
 screencapture -x build/pictures/real-strip.png
@@ -122,5 +126,5 @@ echo '{"hook_event_name":"StopFailure","session_id":"quiet-1","error":"rate_limi
 open build/Perch.app; sleep 2; screencapture -x build/pictures/real-full.png
 build/click 709 348
 for _ in $(seq 10); do grep -q "Carry on" ~/fake/started && break; sleep 1; done
-grep -q "$HOME/site|Carry on" ~/fake/started && grep -q "Paint the door" ~/fake/started && echo "Clicked: Continue hands the chat over"
+grep -q "$HOME/site|Carry on" ~/fake/started && grep -q "Paint the door" ~/fake/started && echo "Clicked: Continue hands the chat over" || { echo "FAIL before ""Clicked: Continue hands the chat over"; exit 1; }
 kill "$(cat ~/.perch/pid)"

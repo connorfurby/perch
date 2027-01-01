@@ -20,7 +20,8 @@ final class Strip: NSPanel {
         isReleasedWhenClosed = false
         hidesOnDeactivate = false
         animationBehavior = .none
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        // Stationary, so clicking the wallpaper doesn't sweep it away with the other windows.
+        collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
         if prefs.object(forKey: "stripX") != nil { corner = NSPoint(x: prefs.double(forKey: "stripX"), y: prefs.double(forKey: "stripY")) }
     }
     static let width: CGFloat = 304

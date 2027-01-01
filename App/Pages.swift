@@ -15,10 +15,7 @@ struct Composer: View {
                 .textFieldStyle(.plain).lineLimit(2...6).focused($typing)
                 .padding(10)
                 .background(Color.wash(0.18), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .onSubmit {
-                    // macOS 15 also says "submit" when the box first gets the cursor.
-                    if let e = NSApp.currentEvent, e.type == .keyDown, [36, 76].contains(e.keyCode) { start() }
-                }
+                .onSubmit(start)
             HStack(spacing: 8) {
                 Picker("Project", selection: c.project) {
                     Text("No project").tag("")
@@ -38,7 +35,7 @@ struct Composer: View {
         }
         .padding(14)
         .glass(24)
-        .task { try? await Task.sleep(for: .milliseconds(80)); typing = true }
+        .onAppear { typing = true }
     }
 
     private func start() {
