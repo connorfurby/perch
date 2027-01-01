@@ -1,8 +1,23 @@
 import SwiftUI
 
+enum Tab: String, CaseIterable {
+    case now, projects, today
+    var name: String { rawValue.capitalized }
+}
+
+/// A chat you are about to start.
+struct Compose: Equatable {
+    var text = ""
+    var project = ""
+    /// Empty means whichever account has the most left.
+    var account = ""
+}
+
 struct Panel: View {
     @ObservedObject var model: Model
     var room: CGFloat = 2000
+    @State var tab = Tab.now
+    @State var composing: Compose?
     @State var settings = false
     /// The account whose details are open in settings.
     @State var open: String?
@@ -15,7 +30,15 @@ struct Panel: View {
                 VStack(spacing: 10) {
                     header
                     if let t = model.trouble { Notice(text: t) { model.trouble = nil } }
-                    if settings { Settings(model: model, open: $open, close: close) } else { main }
+                    if settings { Settings(model: model, open: $open, close: close) } else {
+                        if composing != nil { Composer(model: model, compose: $composing, close: close) }
+                        tabs
+                        switch tab {
+                        case .now: main
+                        case .projects: Projects(model: model, close: close) { composing = Compose(project: $0) }
+                        case .today: Today(model: model)
+                        }
+                    }
                 }
             }
             .frame(width: 340)
@@ -41,10 +64,8 @@ struct Panel: View {
             .glass(19)
             Spacer()
             if !settings {
-                Menu {
-                    ForEach(model.shown) { a in Button("\(a.agent.tool)\(a.name == a.agent.name ? "" : ", \(a.name)")") { Opener.newChat(a); close() } }
-                } label: { RoundIcon("plus") }
-                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                Button { composing = composing == nil ? Compose() : nil } label: { RoundIcon(composing == nil ? "plus" : "minus") }
+                    .buttonStyle(.plain)
                     .glass(19, press: true)
                     .help("New chat").accessibilityLabel("New chat")
             }
@@ -53,6 +74,21 @@ struct Panel: View {
                 .glass(19, press: true)
                 .help(settings ? "Close settings" : "Settings").accessibilityLabel(settings ? "Close settings" : "Settings")
         }
+    }
+
+    private var tabs: some View {
+        HStack(spacing: 2) {
+            ForEach(Tab.allCases, id: \.self) { t in
+                Button { tab = t } label: {
+                    Text(t.name).font(.system(size: 12, weight: tab == t ? .semibold : .medium)).opacity(tab == t ? 1 : 0.7)
+                        .frame(maxWidth: .infinity).frame(height: 28)
+                        .background(Color.wash(tab == t ? 0.26 : 0), in: Capsule()).contentShape(Capsule())
+                }
+                .buttonStyle(.plain).accessibilityAddTraits(tab == t ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .glass(17)
     }
 
     @ViewBuilder private var main: some View {
@@ -96,7 +132,7 @@ private struct RoundIcon: View {
     var body: some View { Image(systemName: name).font(.system(size: 14, weight: .semibold)).frame(width: 38, height: 38).contentShape(Circle()) }
 }
 
-private struct Card<Content: View>: View {
+struct Card<Content: View>: View {
     var tint: Color?
     @ViewBuilder var content: Content
     var body: some View {
@@ -107,7 +143,7 @@ private struct Card<Content: View>: View {
     }
 }
 
-private struct Hint: View {
+struct Hint: View {
     var text: String
     init(_ text: String) { self.text = text }
     var body: some View {
@@ -116,7 +152,7 @@ private struct Hint: View {
     }
 }
 
-private struct Row: View {
+struct Row: View {
     var session: Session
     var model: Model
     var close: () -> Void
@@ -124,12 +160,13 @@ private struct Row: View {
 
     var body: some View {
         let s = session, needs = s.phase.needsYou, quiet = s.phase == .recent
+        VStack(alignment: .leading, spacing: 0) {
         Button { model.open(s.id); close() } label: {
             HStack(alignment: needs ? .top : .center, spacing: 10) {
                 Badge(agent: s.agent, size: 28).opacity(quiet ? 0.55 : 1)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(s.heading).fontWeight(needs ? .semibold : .medium).lineLimit(1).opacity(quiet ? 0.7 : 1)
-                    Text(needs ? "\(s.phase.label) · \(s.place)" : s.phase == .done ? "Your turn · \(s.place)" : s.place)
+                    Text(needs ? "\(s.phase.label) · \(s.place)" : s.phase == .done ? "Your turn · \(s.place)" : s.activity.map { "\($0) · \(s.folder)" } ?? s.place)
                         .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
                     if needs, !s.detail.isEmpty {
                         Text(s.detail)
@@ -152,8 +189,18 @@ private struct Row: View {
         }
         .buttonStyle(.plain)
         .onHover { over = $0 }
+        // Out of room here, so offer the account with the most left.
+        if s.hitLimit, let a = model.best(besides: s.account) {
+            Button("Continue in \(a.name)") { model.handOff(s, to: a); close() }
+                .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.small)
+                .padding(.leading, 48).padding(.bottom, 8)
+        }
+        }
         .contextMenu {
             Button(quiet ? "Resume Chat" : "Open Chat") { model.open(s.id); close() }
+            Menu("Continue With") {
+                ForEach(model.byRoom.filter { $0.id != s.account }) { a in Button(model.menuName(a)) { model.handOff(s, to: a); close() } }
+            }
             if !s.cwd.isEmpty { Button("Show Folder") { NSWorkspace.shared.open(URL(fileURLWithPath: s.cwd)) } }
             if !quiet { Button(needs ? "Already Handled" : "Hide") { model.dismiss(s) } }
         }
@@ -192,6 +239,10 @@ private struct Tile: View {
                         .font(.system(size: 11)).monospacedDigit().lineLimit(1)
                     }
                 }
+                if let (l, t) = usage.limits.lazy.compactMap({ l in l.runsOut().map { (l, $0) } }).min(by: { $0.1 < $1.1 }) {
+                    Text("At this pace, \(l.name.lowercased()) runs out in \(short(t.timeIntervalSinceNow))")
+                        .font(.system(size: 11)).foregroundStyle(.orange).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                }
                 if let n = usage.note {
                     Text(usage.updated.map { "\(n). From \(short(Date().timeIntervalSince($0))) ago" } ?? n)
                         .font(.system(size: 11)).foregroundStyle(.secondary).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
@@ -211,7 +262,7 @@ private struct Tile: View {
         .help(out ? "Sign in to \(usage.name)" : "Open \(usage.agent.name)\(account.browser.map { " in \($0.label)" } ?? "")")
         .contextMenu {
             Button("Open Website") { Opener.website(account); close() }
-            Button("New Chat") { Opener.newChat(account); close() }
+            Button("New Chat") { Opener.start(account); close() }
             Button("Sign In Again") { model.signIn(account); close() }
         }
     }
@@ -284,11 +335,15 @@ private struct Settings: View {
         VStack(spacing: 12) {
             toggle("Tell me when I'm needed", "Approvals, questions and errors", $model.notify)
             toggle("Tell me when a chat finishes", nil, $model.notifyDone)
+            toggle("Tell me about limits", "Nearly used up, or ready again", $model.notifyLimits)
+            toggle("Floating card", "Stays on screen while agents work", $model.strip)
+            toggle("Keep the Mac awake", "Only while agents work", $model.awake)
             toggle("Open at login", nil, $model.atLogin)
             toggle("Send to my iPhone", "Through iCloud, for the Scriptable widget", $model.phone)
         }
         .padding(16)
         .glass(24)
+        Text("Control + Option + P opens Perch from anywhere").font(.system(size: 11)).foregroundStyle(.secondary)
         Button { NSApp.terminate(nil) } label: { Text("Quit Perch").fontWeight(.medium).frame(maxWidth: .infinity).frame(height: 38).contentShape(Capsule()) }
             .buttonStyle(.plain)
             .glass(19, press: true)

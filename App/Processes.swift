@@ -13,6 +13,13 @@ enum Processes {
         return (Int32(bitPattern: b.pbi_ppid), Double(b.pbi_start_tvsec) + Double(b.pbi_start_tvusec) / 1e6, name)
     }
 
+    /// Whether any program with this name is open.
+    static func running(_ name: String) -> Bool {
+        var pids = [Int32](repeating: 0, count: 8192)
+        let n = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<Int32>.size))
+        return pids.prefix(Int(max(0, min(n, 8192)))).contains { $0 > 0 && info($0)?.name.hasPrefix(name) == true }
+    }
+
     /// Programs this one has started since a moment, leaving out the one that keeps the Mac awake.
     static func children(of pid: Int32, since: Date) -> Set<Int32> {
         var pids = [Int32](repeating: 0, count: 256)

@@ -14,7 +14,7 @@ min=14.0
 mkdir -p "$out"
 
 if [ "${1:-}" = test ]; then
-  swiftc -swift-version 5 Core/Models.swift Core/Accounts.swift Core/Board.swift Core/Limits.swift Core/Hooks.swift Tests/main.swift -o "$out/tests"
+  swiftc -swift-version 5 Core/Models.swift Core/Accounts.swift Core/Board.swift Core/Live.swift Core/Projects.swift Core/Limits.swift Core/Hooks.swift Tests/main.swift -o "$out/tests"
   exec "$out/tests"
 fi
 
@@ -77,6 +77,7 @@ P
 plist "$app/Contents/Info.plist" Perch $id APPL "<key>LSUIElement</key><true/>
 <key>CFBundleIconFile</key><string>Perch</string>
 <key>NSAppleEventsUsageDescription</key><string>Perch uses this to bring forward the terminal tab your chat is in.</string>
+$(for k in Desktop Documents Downloads; do echo "<key>NS${k}FolderUsageDescription</key><string>Perch looks here only to see which project a chat belongs to.</string>"; done)
 <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>$id</string><key>CFBundleURLSchemes</key><array><string>perch</string></array></dict></array>"
 plist "$ext/Contents/Info.plist" PerchWidget $id.widget "XPC!" "<key>NSExtension</key><dict><key>NSExtensionPointIdentifier</key><string>com.apple.widgetkit-extension</string></dict>"
 

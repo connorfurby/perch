@@ -44,7 +44,14 @@ struct Session: Codable, Identifiable, Equatable {
     /// What an approval is waiting on, so another tool finishing doesn't clear it.
     var waitTool: String?
     var waitAgent: String?
+    /// What it is doing this moment: "Editing index.html".
+    var activity: String?
+    var project: String?
+    var branch: String?
+    /// You hid it. It comes back when it starts working again.
+    var muted: Bool?
 
+    var hitLimit: Bool { phase == .failed && detail.contains("usage limit") }
     var folder: String { cwd.isEmpty ? agent.tool : (cwd as NSString).lastPathComponent }
     var place: String { label.isEmpty ? folder : "\(folder) · \(label)" }
     var heading: String { title.isEmpty ? folder : title }
@@ -108,14 +115,17 @@ struct Status: Codable, Equatable {
         func s(_ id: String, _ a: Agent, _ label: String, _ dir: String, _ t: String, _ d: String, _ p: Phase, _ m: Double) -> Session {
             Session(id: id, agent: a, account: a.rawValue, label: label, cwd: "/Users/me/" + dir, title: t, detail: d, phase: p, since: ago(m), updated: ago(m))
         }
-        return Status(sessions: [
+        let keys = ["website": "site", "api": "api", "mobile": "app", "notes": "notes"]
+        func live(_ s: Session, _ doing: String) -> Session { var s = s; s.activity = doing; return s }
+        let all = [
             s("1", .claude, "Work", "website", "Add a contact form to the site", "npm install zod", .approval, 1),
             s("2", .codex, "", "api", "Speed up the search endpoint", "Should I keep the old index as a fallback?", .question, 6),
-            s("3", .claude, "Personal", "mobile", "Fix the login crash on iOS", "", .working, 12),
-            s("4", .grok, "", "scripts", "Write a backup script", "", .working, 3),
+            live(s("3", .claude, "Personal", "mobile", "Fix the login crash on iOS", "", .working, 12), "Editing LoginView.swift"),
+            live(s("4", .grok, "", "website", "Write a backup script", "", .working, 3), "Running npm test"),
             s("5", .claude, "Work", "notes", "Tidy up the README", "All done. The README now opens with a quick start.", .done, 25),
             s("6", .codex, "", "api", "Upgrade the test runner", "", .recent, 140),
-        ], usage: [
+        ]
+        return Status(sessions: all.map { var s = $0; s.project = keys[s.folder]; s.branch = s.agent == .grok ? "backups" : "main"; return s }, usage: [
             Usage(account: "claude", agent: .claude, name: "Work", limits: [Limit(name: "Session", used: 62, resets: ago(-134)), Limit(name: "Week", used: 38, resets: ago(-5000))], updated: Date()),
             Usage(account: "claude-2", agent: .claude, name: "Personal", limits: [Limit(name: "Session", used: 8, resets: ago(-250)), Limit(name: "Week", used: 21, resets: ago(-6200))], updated: Date()),
             Usage(account: "codex", agent: .codex, name: "ChatGPT", limits: [Limit(name: "Session", used: 81, resets: ago(-48)), Limit(name: "Week", used: 44, resets: ago(-3000))], updated: Date()),
@@ -134,6 +144,7 @@ enum Paths {
     static let status = root.appendingPathComponent("status.json")
     static let events = root.appendingPathComponent("events")
     static let hook = root.appendingPathComponent("hook.sh")
+    static let book = root.appendingPathComponent("book.json")
     static let accounts = root.appendingPathComponent("accounts.json")
     static let pid = root.appendingPathComponent("pid")
 }

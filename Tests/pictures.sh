@@ -5,9 +5,9 @@ cd "$(dirname "$0")/.."
 app=build/Perch.app/Contents/MacOS/Perch
 mkdir -p build/pictures
 "$app" --pictures build/pictures
-for look in main main-dark settings settings-dark; do
+for look in main main-dark projects projects-dark today today-dark compose strip strip-dark settings settings-dark; do
   "$app" --stage $look & pid=$!
-  sleep 4
+  sleep 2.5
   kill -0 $pid
   screencapture -x "build/pictures/$look.png"
   kill $pid; wait $pid 2>/dev/null || true

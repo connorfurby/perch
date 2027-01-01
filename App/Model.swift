@@ -11,6 +11,9 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
     @Published private(set) var emails: [String: String] = [:]
     @Published private(set) var browsers: [Browser] = []
     @Published var trouble: String?
+    @Published private(set) var book = Book()
+    /// The project each folder belongs to.
+    @Published private(set) var places: [String: Place] = [:]
     @Published private(set) var refreshing = false
     var changed: () -> Void = {}
 
@@ -23,17 +26,32 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
     private var lastWidget = Date.distantPast
     private var lastPhone = Date.distantPast
     private var lastFile = Data()
+    private let watch = Watch()
+    private let atlas = Atlas()
+    private var eyes: Eyes?
+    private var watched: [String] = []
+    private var looking = false
+    private var lookAgain = false
+    private var counted = Date()
+    private var bookSaved = Date()
+    private var full: Set<String> = []
+    private var warned: Set<String>?
+    private var awakeNow: NSObjectProtocol?
+    private var gist = ""
     private let prefs = UserDefaults.standard
 
     override init() {
         super.init()
-        prefs.register(defaults: ["notify": true, "notifyDone": false, "phone": false])
+        prefs.register(defaults: ["notify": true, "notifyDone": false, "notifyLimits": true, "strip": true, "awake": false, "phone": false])
     }
 
     // MARK: Settings
 
     var notify: Bool { get { prefs.bool(forKey: "notify") } set { objectWillChange.send(); prefs.set(newValue, forKey: "notify"); if newValue { askToNotify() } } }
     var notifyDone: Bool { get { prefs.bool(forKey: "notifyDone") } set { objectWillChange.send(); prefs.set(newValue, forKey: "notifyDone") } }
+    var notifyLimits: Bool { get { prefs.bool(forKey: "notifyLimits") } set { objectWillChange.send(); prefs.set(newValue, forKey: "notifyLimits"); if newValue { askToNotify() } } }
+    var strip: Bool { get { prefs.bool(forKey: "strip") } set { objectWillChange.send(); prefs.set(newValue, forKey: "strip"); changed() } }
+    var awake: Bool { get { prefs.bool(forKey: "awake") } set { objectWillChange.send(); prefs.set(newValue, forKey: "awake"); stayAwake() } }
     var phone: Bool {
         get { prefs.bool(forKey: "phone") }
         set {
@@ -72,6 +90,7 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
         let on = Set(list.filter { Hooks.installed($0) }.map(\.id))
         if connected != on { connected = on }
         if accounts != list { accounts = list; save() }
+        watchFolders()
     }
 
     private func save() {
@@ -129,6 +148,7 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
             for s in old.sessions { board.sessions[s.id] = s }
             for u in old.usage { usage[u.account] = u }
         }
+        if let d = try? Data(contentsOf: Paths.book), let b = try? JSONDecoder().decode(Book.self, from: d) { book = b }
         survey()
         // Hooks from an older Perch don't say whose they are.
         for a in accounts where connected.contains(a.id) {
@@ -175,6 +195,68 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
         publish()
     }
 
+    /// Listens to the folders the tools write in.
+    private func watchFolders() {
+        let list = shown, folders = list.map(\.folder)
+        guard folders != watched else { return }
+        watched = folders
+        eyes = Eyes(folders) { [weak self] paths in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let chats = paths.filter { $0.contains("/projects/") || $0.contains("/sessions/") }
+                guard !chats.isEmpty else { return }
+                Task { await self.watch.touch(chats, list); self.scan() }
+            }
+        }
+        scan()
+    }
+
+    /// Asks the tools' files what is running right now. At most one look at a time, and a
+    /// short rest after each.
+    private func scan() {
+        guard !looking else { lookAgain = true; return }
+        looking = true
+        let list = shown
+        Task {
+            for s in await watch.look(list) { board.observe(s) }
+            count()
+            publish()
+            try? await Task.sleep(for: .seconds(1.5))
+            looking = false
+            if lookAgain { lookAgain = false; scan() }
+        }
+        map()
+    }
+
+    private func map() {
+        let folders = Set(board.sessions.values.map(\.cwd).filter { !$0.isEmpty })
+        Task {
+            let found = await atlas.find(folders)
+            if found != places { places = found; count(); publish() }
+        }
+    }
+
+    /// Adds the time since the last count to each working chat's project.
+    private func count() {
+        let now = Date(), gone = now.timeIntervalSince(counted)
+        counted = now
+        // A long gap means the Mac was asleep.
+        let minutes = gone < 90 ? max(0, gone) / 60 : 0
+        var b = book
+        for s in board.sessions.values {
+            guard let p = places[s.cwd] else { continue }
+            b.note(s, p, working: s.phase == .working ? minutes : 0, at: now)
+        }
+        if b != book { book = b }
+        if now.timeIntervalSince(bookSaved) > 60 { saveBook() }
+    }
+
+    func saveBook() {
+        bookSaved = Date()
+        book.tidy(bookSaved)
+        try? JSONEncoder().encode(book).write(to: Paths.book, options: .atomic)
+    }
+
     private func look() {
         let list = shown
         Task.detached(priority: .utility) {
@@ -203,7 +285,11 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
             }
         }
         board.sweep(alive: Processes.alive)
+        scan()
+        count()
         publish()
+        stayAwake()
+        watchLimits()
         fetch(every: board.sessions.values.contains { $0.phase == .working } ? 300 : 900)
     }
 
@@ -250,6 +336,8 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
         let several = Set(Agent.allCases.filter { a in list.filter { $0.agent == a }.count > 1 })
         let chats = board.sessions.values.filter { s in !accounts.contains { $0.id == s.account && $0.hidden } }.map { s in
             var s = s
+            s.project = places[s.cwd].map { book.key($0.key) }
+            s.branch = places[s.cwd]?.branch
             s.label = several.contains(s.agent) ? account(s.account, s.agent).name : ""
             return s
         }
@@ -273,8 +361,11 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
 
     /// Widgets get changes at once when you're needed, otherwise at a gentle pace.
     private func sync() {
-        if status.updated > lastWidget, Date().timeIntervalSince(lastWidget) > 60 {
+        // macOS only allows so many redraws a day, so small changes don't ask for one.
+        let now = status.sessions.filter { $0.phase != .recent }.map { "\($0.id)\($0.phase)\($0.heading)" }.joined() + status.usage.flatMap(\.limits).map { "\(Int($0.used / 5))" }.joined(separator: ",")
+        if now != gist || lastWidget == .distantPast || Date().timeIntervalSince(lastWidget) > 900, status.updated > lastWidget, Date().timeIntervalSince(lastWidget) > 60 {
             lastWidget = Date()
+            gist = now
             WidgetCenter.shared.reloadAllTimelines()
         }
         if phone, status.updated > lastPhone, Date().timeIntervalSince(lastPhone) > 60 {
@@ -286,6 +377,39 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
     // MARK: Notifications
 
     private func askToNotify() { UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in } }
+
+    private func tell(_ id: String, _ title: String, _ body: String) {
+        let c = UNMutableNotificationContent()
+        c.title = title
+        c.body = body
+        c.sound = .default
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: c, trigger: nil))
+    }
+
+    /// Speaks up when a limit is nearly used, and when a full account can be used again.
+    private func watchLimits() {
+        var near: Set<String> = []
+        for u in status.usage {
+            if u.freeAt() != nil { full.insert(u.account) }
+            else if full.remove(u.account) != nil, notifyLimits { tell("free-" + u.account, "\(u.name) is ready again", "Its limit has reset.") }
+            for l in u.limits where l.now() >= 90 {
+                let key = "\(u.account) \(l.name)"
+                near.insert(key)
+                if let warned, !warned.contains(key), notifyLimits {
+                    let other = best(besides: u.account).map { " \($0.name) has \(Int(room($0.id)))% left." } ?? ""
+                    tell("near-" + key, "\(u.name): \(Int(l.now()))% used", "\(l.name) limit\(l.resets.map { ", resets in \(short($0.timeIntervalSinceNow))" } ?? "").\(other)")
+                }
+            }
+        }
+        warned = near
+    }
+
+    /// Keeps the Mac from sleeping while agents work, if you asked for that.
+    private func stayAwake() {
+        let want = awake && !status.list(.working).isEmpty
+        if want, awakeNow == nil { awakeNow = ProcessInfo.processInfo.beginActivity(options: .idleSystemSleepDisabled, reason: "Agents are working") }
+        if !want, let a = awakeNow { ProcessInfo.processInfo.endActivity(a); awakeNow = nil }
+    }
 
     private func announce(from old: Status) {
         for s in status.sessions {
@@ -326,8 +450,48 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
 
     func dismiss(_ s: Session) {
         board.sessions[s.id]?.phase = s.phase.needsYou ? .working : .recent
+        board.sessions[s.id]?.muted = s.phase.needsYou ? nil : true
+        board.sessions[s.id]?.since = Date()
         board.sessions[s.id]?.waitTool = nil
         publish()
+    }
+
+    // MARK: Accounts and projects together
+
+    /// How much of an account's fullest limit is left, or -1 if Perch doesn't know.
+    func room(_ account: String) -> Double { status.usage.first { $0.account == account }?.room ?? -1 }
+    /// Accounts with the most left first.
+    var byRoom: [Account] { shown.sorted { room($0.id) > room($1.id) } }
+    func best(besides: String = "") -> Account? { byRoom.first { $0.id != besides && room($0.id) > 5 } }
+
+    func menuName(_ a: Account) -> String {
+        let r = room(a.id), n = a.name == a.agent.name ? a.agent.tool : "\(a.agent.tool), \(a.name)"
+        return r < 0 ? n : "\(n) (\(Int(r.rounded()))% left)"
+    }
+
+    var projects: [Project] {
+        func live(_ p: Project) -> Bool { chats(p).contains { $0.phase != .recent && $0.phase != .done } }
+        return book.projects.values.sorted { (live($0) ? 1 : 0, $0.last) > (live($1) ? 1 : 0, $1.last) }
+    }
+    func chats(_ p: Project) -> [Session] { (status.needsYou + status.list(.working) + status.list(.done) + status.list(.recent)).filter { $0.project == p.id } }
+
+    /// Agents at work in the very same folder can undo each other's changes.
+    func clash(_ p: Project) -> Bool {
+        let roots = chats(p).filter { $0.phase == .working }.compactMap { places[$0.cwd]?.root }
+        return Set(roots).count < roots.count
+    }
+
+    func join(_ a: Project, to b: Project) { book.join(a.id, to: b.id); saveBook(); publish() }
+    func split(_ p: Project) { book.split(p.id); count(); saveBook(); publish() }
+    func joined(_ p: Project) -> Bool { book.joined.values.contains(p.id) }
+
+    /// Starts a new chat on another account, in the same folder, already told where this one was.
+    func handOff(_ s: Session, to a: Account) {
+        Task.detached {
+            let story = Logs.story(s.transcript, s.agent)
+            let brief = Live.brief(s, asked: story.asked, said: story.said)
+            await MainActor.run { Opener.start(a, folder: s.cwd, prompt: brief) }
+        }
     }
 
     /// For pictures of the app: made-up chats, nothing saved.
@@ -335,6 +499,8 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
         status = s
         accounts = s.usage.map { Account(id: $0.account, agent: $0.agent, name: $0.name, folder: "/tmp") }
         connected = Set(accounts.map(\.id))
+        book = .demo
+        for x in s.sessions { places[x.cwd] = Place(key: x.project ?? "", name: x.folder, root: x.cwd, branch: x.branch) }
         let chrome = "/Applications/Google Chrome.app"
         browsers = [Browser(app: chrome, name: "Chrome", profile: "Default", profileName: "Personal"), Browser(app: chrome, name: "Chrome", profile: "Profile 1", profileName: "Work"), Browser(app: "/Applications/Safari.app", name: "Safari")]
         emails = ["claude": "me@work.com", "claude-2": "me@home.com", "codex": "me@home.com"]

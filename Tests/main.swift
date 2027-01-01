@@ -32,6 +32,64 @@ check(Event(json: ["hook_event_name": "Stop", "session_id": "c", "cursor_version
 let f = Event(file: Data("42\tttys003\tcli\n{\"hook_event_name\":\"Stop\",\"session_id\":\"z\"}".utf8), from: "codex")
 check(f?.pid == 42 && f?.tty == "ttys003" && f?.agent == .codex, "hook files read back")
 
+// Live files
+func at(_ s: Double) -> Date { Date(timeIntervalSince1970: 1_800_000_000 + s) }
+let reg = Live.claude(obj(#"{"pid":77,"sessionId":"r","cwd":"/x/site","status":"busy","statusUpdatedAt":1800000000000}"#), account: "claude-2")!
+check(reg.phase == .working && reg.pid == 77 && reg.at == at(0), "Claude Code's live file")
+check(Live.claude(obj(#"{"pid":7,"sessionId":"r","status":"waiting","waitingFor":"permission prompt"}"#), account: "c")?.phase == .approval, "and when it waits")
+b = Board(); b.observe(reg); check(b.sessions["r"]?.phase == .working && b.sessions["r"]?.account == "claude-2", "a chat Perch never heard from shows up working")
+func seen(_ p: Phase, _ t: Double, _ d: String = "", sure: Bool = true) -> Seen { Seen(id: "r", agent: .claude, account: "c", phase: p, at: at(t), detail: d, sure: sure) }
+func hook(_ n: String, _ t: Double, _ m: [String: Any] = [:]) { b.apply(Event(json: ["hook_event_name": n, "session_id": "r"].merging(m) { $1 }, from: "claude")!, at: at(t)) }
+hook("PermissionRequest", 5, ["tool_name": "Write", "tool_input": ["file_path": "/a/b.txt"]])
+b.observe(seen(.working, 4)); check(b.sessions["r"]?.phase == .approval, "an older status doesn't clear an approval")
+b.observe(seen(.working, 9, sure: false)); check(b.sessions["r"]?.phase == .approval, "nor does a log")
+b.observe(seen(.working, 9)); check(b.sessions["r"]?.phase == .working, "saying yes does, whatever it was for")
+b.observe(seen(.done, 12, "Ready.\nDeploy it?")); check(b.sessions["r"]?.phase == .question, "stopping on a question, without a hook")
+b.sessions["r"]!.phase = .recent; b.sessions["r"]!.muted = true; b.sessions["r"]!.since = at(13)
+b.observe(seen(.done, 13)); check(b.sessions["r"]?.phase == .recent, "a hidden chat stays hidden")
+b.observe(seen(.working, 14)); check(b.sessions["r"]?.phase == .working, "until it works again")
+let cl = Live.claudeTail(Live.lines(#"{"type":"assistant","message":{"role":"assistant","stop_reason":"tool_use","content":[{"type":"tool_use","name":"Edit","input":{"file_path":"/a/Panel.swift"}}]}}"# + "\n" + #"{"type":"mode"}"#))
+check(cl.busy == true && cl.activity == "Editing Panel.swift", "what Claude is doing")
+check(Live.claudeTail(Live.lines(#"{"type":"assistant","message":{"role":"assistant","stop_reason":"end_turn","content":[{"type":"text","text":"Done"}]}}"#)).busy == false, "when Claude is done")
+let started = #"{"type":"event_msg","payload":{"type":"task_started"}}"#, call = #"{"type":"response_item","payload":{"type":"function_call","name":"exec_command","arguments":"{\"cmd\": \"npm test\"}"}}"#
+let ended = #"{"type":"event_msg","payload":{"type":"task_complete","last_agent_message":"All done."}}"#
+check(Live.codexTail(Live.lines([started, call].joined(separator: "\n"))) == Live.Tail(busy: true, activity: "Running npm test"), "what Codex is doing")
+check(Live.codexTail(Live.lines([started, call, ended].joined(separator: "\n"))).busy == false, "when Codex is done")
+check(Live.grokTail(Live.lines(#"{"method":"session/update","params":{"update":{"sessionUpdate":"tool_call","title":"Read a.ts"}}}"#)).activity == "Read a.ts", "what Grok is doing")
+let tale = Live.story(Live.lines(#"{"type":"user","message":{"role":"user","content":"Build a shop"}}"# + "\n" + #"{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Cart works."}]}}"#), .claude)
+let note1 = Live.brief(Session(id: "1", agent: .claude, title: "Shop"), asked: tale.asked, said: tale.said)
+check(note1.contains("Build a shop") && note1.contains("Cart works."), "a handover carries the story")
+
+let gs = Live.story(Live.lines(["user_message_chunk|Fix", "user_message_chunk| it", "agent_message_chunk|Fixed."].map { l in let p = l.components(separatedBy: "|"); return "{\"params\":{\"update\":{\"sessionUpdate\":\"\(p[0])\",\"content\":{\"text\":\"\(p[1])\"}}}}" }.joined(separator: "\n")), .grok)
+check(gs.asked == ["Fix it"] && gs.said == "Fixed.", "Grok's story, from its pieces")
+b.observe(Seen(id: "c", agent: .codex, account: "codex", phase: .working, at: at(0))); b.sessions["c"]!.phase = .done; b.sessions["c"]!.since = at(10)
+b.observe(Seen(id: "c", agent: .codex, account: "codex", phase: .working, at: at(11))); check(b.sessions["c"]?.phase == .done, "a log finishing its last lines isn't new work")
+
+// Projects
+let ground = FileManager.default.temporaryDirectory.appendingPathComponent("perch-git-\(getpid())").resolvingSymlinksInPath()
+func put(_ p: String, _ t: String) { let u = ground.appendingPathComponent(p); try! FileManager.default.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true); try! t.write(to: u, atomically: true, encoding: .utf8) }
+put("one/.git/HEAD", "ref: refs/heads/main\n"); put("one/.git/config", "[core]\n[remote \"origin\"]\n\turl = git@github.com:Me/Site.git\n"); put("one/src/a", "")
+put("two/.git/HEAD", "ref: refs/heads/feature/x\n"); put("two/.git/config", "[remote \"origin\"]\n\turl = https://token@github.com/me/site\n")
+put("one/.git/worktrees/w/HEAD", "ref: refs/heads/fix\n"); put("tree/.git", "gitdir: \(ground.path)/one/.git/worktrees/w\n")
+put("bare/file", "")
+let p1 = Place.find(ground.path + "/one/src"), p2 = Place.find(ground.path + "/two"), p3 = Place.find(ground.path + "/tree")
+check(p1.key == "github.com/me/site" && p1.key == p2.key && p2.key == p3.key, "two copies and a worktree are one project")
+check(p1.branch == "main" && p2.branch == "feature/x" && p3.branch == "fix" && p1.name == "site", "each on its own branch")
+check(Place.find(ground.path + "/bare").name == "bare", "a plain folder is a project too")
+try? FileManager.default.removeItem(at: ground)
+var book = Book(), utc = Calendar(identifier: .gregorian); utc.timeZone = TimeZone(identifier: "UTC")!
+let w1 = Session(id: "a", agent: .claude, account: "claude", updated: at(0)), w2 = Session(id: "b", agent: .codex, account: "codex", updated: at(0))
+book.note(w1, p1, working: 2, at: at(0), utc); book.note(w2, p2, working: 3, at: at(0), utc)
+check(book.projects.count == 1 && book.projects[p1.key]!.accounts == ["claude", "codex"] && book.days.values.first!.total == 5, "work adds up across accounts")
+book.note(w1, Place(key: "/other", name: "other", root: "/other"), working: 1, at: at(0), utc); book.join("/other", to: p1.key)
+check(book.projects.count == 1 && book.projects[p1.key]!.minutes == 6 && book.key("/other") == p1.key, "projects joined by hand")
+book.split(p1.key); check(book.key("/other") == "/other", "and separated")
+
+// Forecasts
+let fast = Limit(name: "Session", used: 80, resets: at(3 * 3600)), slow = Limit(name: "Session", used: 20, resets: at(3600))
+check(abs(fast.runsOut(at(0))!.timeIntervalSince(at(1800))) < 1 && slow.runsOut(at(0)) == nil, "warns only when it will run out early")
+check(Usage(account: "a", agent: .claude, name: "A", limits: [Limit(name: "Session", used: 100, resets: at(10)), Limit(name: "Week", used: 100, resets: at(90))]).freeAt(at(0)) == at(90), "an account is free when its last full limit resets")
+
 // Limits
 let c = Limits.claude(obj(#"{"five_hour":{"utilization":6.5,"resets_at":"2026-11-04T04:59:59.943648+00:00"},"seven_day":{"utilization":35,"resets_at":null},"seven_day_opus":null,"limits":[{"percent":12,"resets_at":"2026-11-04T04:59:59Z","scope":{"model":{"display_name":"Fable"}}}]}"#))
 check(c.map(\.name) == ["Session", "Week", "Fable week"] && c[0].used == 6.5 && c[0].resets != nil, "Claude limits")
@@ -95,7 +153,7 @@ try? FileManager.default.removeItem(at: home)
 let dir = FileManager.default.temporaryDirectory.appendingPathComponent("perch hook \(getpid())")
 try! FileManager.default.createDirectory(at: dir.appendingPathComponent("events"), withIntermediateDirectories: true)
 try! Hooks.script.write(to: dir.appendingPathComponent("hook.sh"), atomically: true, encoding: .utf8)
-func hook() -> (String, Int32) {
+func runHook() -> (String, Int32) {
     let p = Process(), i = Pipe(), o = Pipe()
     p.executableURL = URL(fileURLWithPath: "/bin/sh"); p.arguments = [dir.appendingPathComponent("hook.sh").path, "claude", "claude-2"]
     p.standardInput = i; p.standardOutput = o
@@ -106,9 +164,9 @@ func hook() -> (String, Int32) {
     return (out, p.terminationStatus)
 }
 func notes() -> [URL] { try! FileManager.default.contentsOfDirectory(at: dir.appendingPathComponent("events"), includingPropertiesForKeys: nil) }
-var r = hook(); check(r.0 == "" && r.1 == 0 && notes().isEmpty, "with Perch closed the hook does nothing")
+var r = runHook(); check(r.0 == "" && r.1 == 0 && notes().isEmpty, "with Perch closed the hook does nothing")
 try! "\(getpid())\n".write(to: dir.appendingPathComponent("pid"), atomically: true, encoding: .utf8)
-r = hook(); check(r.0 == "" && r.1 == 0 && notes().count == 1, "with Perch open it leaves one note and prints nothing")
+r = runHook(); check(r.0 == "" && r.1 == 0 && notes().count == 1, "with Perch open it leaves one note and prints nothing")
 let note = notes().first.flatMap { Event(file: try! Data(contentsOf: $0), from: $0.pathExtension) }
 check(note?.session == "h" && note?.account == "claude-2", "which the app can read, account and all")
 try? FileManager.default.removeItem(at: dir)

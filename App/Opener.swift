@@ -97,7 +97,17 @@ enum Opener {
         run("\(command) \(s.id)", account, folder: s.cwd)
     }
 
-    static func newChat(_ a: Account) { run(a.command, a) }
+    /// Starts a chat in a folder, with its first message already sent if there is one.
+    static func start(_ a: Account, folder: String = "", prompt: String = "") {
+        let text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { run(a.command, a, folder: folder); return }
+        // Through a file, so nothing in the message can be taken for a command.
+        let file = Paths.root.appendingPathComponent("ask-\(UUID().uuidString).md")
+        guard (try? (text.hasPrefix("-") ? " " + text : text).write(to: file, atomically: true, encoding: .utf8)) != nil else { return }
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        let p = quoted(file.path)
+        run("ask=$(cat \(p)); rm -f \(p); exec \(a.command) \"$ask\"", a, folder: folder, stay: true)
+    }
 
     static func signIn(_ a: Account) {
         run("""

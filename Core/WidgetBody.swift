@@ -81,7 +81,7 @@ struct WidgetBody: View {
                         Badge(agent: x.agent, size: 22)
                         VStack(alignment: .leading, spacing: 0) {
                             Text(x.heading).font(.system(size: 12, weight: .medium)).foregroundStyle(Color.primary).lineLimit(1)
-                            Text(x.phase.label).font(.system(size: 10, weight: x.phase.needsYou ? .semibold : .regular)).foregroundStyle(x.phase.needsYou ? Color.orange : .secondary)
+                            Text(x.activity ?? x.phase.label).lineLimit(1).font(.system(size: 10, weight: x.phase.needsYou ? .semibold : .regular)).foregroundStyle(x.phase.needsYou ? Color.orange : .secondary)
                         }
                     }
                 }

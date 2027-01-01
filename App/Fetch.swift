@@ -108,7 +108,7 @@ enum Fetch {
 
 /// Reads the logs Claude Code and Codex keep, for chats from before Perch was connected.
 enum Logs {
-    private static func recent(_ root: URL, _ hours: Double) -> [(URL, Date)] {
+    static func recent(_ root: URL, _ hours: Double) -> [(URL, Date)] {
         guard let all = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.contentModificationDateKey], options: [.skipsHiddenFiles]) else { return [] }
         let from = Date().addingTimeInterval(-hours * 3600)
         return all.compactMap { $0 as? URL }.compactMap { u in
@@ -134,38 +134,54 @@ enum Logs {
             .compactMap { (try? JSONSerialization.jsonObject(with: Data($0.utf8))) as? [String: Any] }
     }
 
-    static func sessions(_ a: Account) -> [Session] {
-        var out: [Session] = []
-        switch a.agent {
-        case .grok: break
+    /// Which chat a log is, where it works, and what you first asked.
+    static func about(_ url: URL, _ agent: Agent) -> (cwd: String, title: String, id: String) {
+        switch agent {
         case .claude:
-            for (url, date) in recent(a.file("projects"), 12).prefix(12) where !url.path.contains("/subagents/") && !url.lastPathComponent.hasPrefix("agent-") {
-                let lines = head(url)
-                var s = Session(id: url.deletingPathExtension().lastPathComponent, agent: .claude, account: a.id, since: date, updated: date, transcript: url.path)
-                s.cwd = lines.lazy.compactMap { $0["cwd"] as? String }.first ?? ""
-                s.title = lines.lazy.compactMap { l -> String? in
-                    guard l["type"] as? String == "user", l["isMeta"] as? Bool != true, let m = l["message"] as? [String: Any] else { return nil }
-                    let t = m["content"] as? String ?? (m["content"] as? [[String: Any]])?.lazy.compactMap { $0["text"] as? String }.first ?? ""
-                    return t.isEmpty || t.hasPrefix("<") || t.hasPrefix("/") ? nil : Board.line(t)
-                }.first ?? ""
-                if !s.cwd.isEmpty, !s.title.isEmpty { out.append(s) }
-            }
+            let lines = head(url)
+            let title = lines.lazy.compactMap { l -> String? in
+                guard l["type"] as? String == "user", l["isMeta"] as? Bool != true, let m = l["message"] as? [String: Any] else { return nil }
+                let t = m["content"] as? String ?? (m["content"] as? [[String: Any]])?.lazy.compactMap { $0["text"] as? String }.first ?? ""
+                return t.isEmpty || t.hasPrefix("<") || t.hasPrefix("/") ? nil : Board.line(t)
+            }.first ?? ""
+            return (lines.lazy.compactMap { $0["cwd"] as? String }.first ?? "", title, url.deletingPathExtension().lastPathComponent)
         case .codex:
-            for (url, date) in recent(a.file("sessions"), 12).prefix(8) {
-                let lines = head(url).compactMap { l in (l["payload"] as? [String: Any]).map { (l["type"] as? String ?? "", $0) } }
-                guard let meta = lines.first(where: { $0.0 == "session_meta" })?.1, let id = meta["id"] as? String else { continue }
-                var s = Session(id: id, agent: .codex, account: a.id, cwd: meta["cwd"] as? String ?? "", since: date, updated: date, transcript: url.path)
-                let said = lines.compactMap { _, p -> String? in
-                    if p["type"] as? String == "user_message" { return p["message"] as? String }
-                    guard p["type"] as? String == "message", p["role"] as? String == "user" else { return nil }
-                    return (p["content"] as? [[String: Any]])?.lazy.compactMap { $0["text"] as? String }.first
-                }
-                // The first few are often instructions Codex adds by itself.
-                s.title = Board.line(said.first { !$0.hasPrefix("<") && !$0.hasPrefix("#") && !$0.isEmpty } ?? "")
-                if !said.isEmpty { out.append(s) }
+            let lines = head(url).compactMap { l in (l["payload"] as? [String: Any]).map { (l["type"] as? String ?? "", $0) } }
+            guard let meta = lines.first(where: { $0.0 == "session_meta" })?.1, let id = meta["id"] as? String else { return ("", "", "") }
+            // Helpers have logs of their own.
+            if meta["thread_source"] as? String == "subagent" || (meta["source"] as? [String: Any])?["subagent"] != nil { return ("", "", "") }
+            let said = lines.compactMap { _, p -> String? in
+                if p["type"] as? String == "user_message" { return p["message"] as? String }
+                guard p["type"] as? String == "message", p["role"] as? String == "user" else { return nil }
+                return (p["content"] as? [[String: Any]])?.lazy.compactMap { $0["text"] as? String }.first
             }
+            // The first few are often instructions Codex adds by itself.
+            return (meta["cwd"] as? String ?? "", Board.line(said.first { !$0.hasPrefix("<") && !$0.hasPrefix("#") && !$0.isEmpty } ?? ""), id)
+        case .grok:
+            let dir = url.deletingLastPathComponent()
+            let j = (try? Data(contentsOf: dir.appendingPathComponent("summary.json"))).flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] } ?? [:]
+            let info = j["info"] as? [String: Any] ?? [:]
+            let cwd = info["cwd"] as? String ?? dir.deletingLastPathComponent().lastPathComponent.removingPercentEncoding ?? ""
+            return (cwd, Board.line(j["generated_title"] as? String ?? j["session_summary"] as? String ?? ""), dir.lastPathComponent)
         }
-        return out
+    }
+
+    static func sessions(_ a: Account) -> [Session] {
+        recent(a.file(a.agent == .claude ? "projects" : "sessions"), 12).filter { u, _ in
+            a.agent == .grok ? u.lastPathComponent == "updates.jsonl" : !u.path.contains("/subagents/") && !u.lastPathComponent.hasPrefix("agent-")
+        }.prefix(12).compactMap { url, date in
+            let h = about(url, a.agent)
+            guard !h.id.isEmpty, !h.cwd.isEmpty, h.cwd != Paths.root.path, !h.title.isEmpty || a.agent != .claude else { return nil }
+            return Session(id: h.id, agent: a.agent, account: a.id, cwd: h.cwd, title: h.title, since: date, updated: date, transcript: url.path)
+        }
+    }
+
+    /// Enough of a chat to tell its story: the beginning and the end.
+    static func story(_ path: String, _ agent: Agent) -> (asked: [String], said: String) {
+        let url = URL(fileURLWithPath: path)
+        let size = ((try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? Int) ?? 0
+        let end = Live.lines(tail(url, 3_000_000))
+        return Live.story(size > 3_000_000 ? head(url) + end : end, agent)
     }
 
     /// Pressing Esc fires no hook, but Claude Code notes it in the chat's log.

@@ -68,6 +68,8 @@ struct Board {
             if s.phase != p || s.detail != detail { s.since = now }
             s.phase = p
             s.detail = detail
+            s.muted = nil
+            if p != .working { s.activity = nil }
             s.waitTool = tool
             s.waitAgent = tool == nil ? nil : sub
         }
@@ -106,11 +108,8 @@ struct Board {
             default: break
             }
         case "Stop":
-            let last = e.text("last_assistant_message", "lastAssistantMessage")
-            let end = last.components(separatedBy: "\n")
-                .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " *_\t")) }
-                .last { !$0.isEmpty } ?? ""
-            end.hasSuffix("?") ? move(.question, Board.line(end, 160)) : move(.done, Board.line(last, 160))
+            let (phase, words) = Board.finish(e.text("last_assistant_message", "lastAssistantMessage"))
+            move(phase, words)
         case "StopFailure":
             let why = e.text("error").replacingOccurrences(of: "_", with: " ")
             move(.failed, why == "rate limit" ? "Hit the usage limit" : Board.line(why.isEmpty ? "Something went wrong" : why))

@@ -27,6 +27,26 @@ Perch's settings turn on "Send to my iPhone". Add a Scriptable widget to the Hom
 Screen, hold it, choose Edit Widget, and pick Perch. iOS usually redraws it every 5 to 15
 minutes.
 
+## What it does
+
+- **Now.** Every chat on this Mac as it happens: what each agent is doing ("Editing
+  index.html"), what waits for you, and how much of each limit is left. If you would run out
+  before a limit resets, it says when.
+- **Projects.** Chats grouped by project across all your accounts and tools. Copies and
+  worktrees of one repository count as one project. Join puts any two together by hand. It
+  warns you when two agents work in the same folder.
+- **Today.** How long your agents worked, hour by hour, by tool and by project. Two agents
+  working for an hour make two hours.
+- **New chat (+).** Say what needs doing and pick a project. Perch uses the account with the
+  most left unless you choose one.
+- **Continue With.** Right-click a chat to carry on in another account or tool. Perch starts a
+  new chat there in the same folder and tells it what you asked and what was last said. That
+  sends those words to the other account's company. A chat that hit its limit gets a button.
+- **Floating card.** Shows working agents on top of everything. Drag it anywhere, right-click
+  to turn it off.
+- **Also:** Control + Option + P opens Perch, notifications when a limit is nearly used or an
+  account is ready again, and Keep the Mac awake while agents work.
+
 ## Accounts and browsers
 
 Every tool keeps its sign-in, settings and chats in one folder, and will use a different one
@@ -63,7 +83,12 @@ if told to. An account in Perch is one of those folders:
 
 - **Chats.** Each tool can run a command when something happens (a hook). Perch's drops a note
   in `~/.perch/events`, which the app reads at once. It prints nothing, so it can't approve or
-  change anything, and does nothing when Perch is closed.
+  change anything, and does nothing when Perch is closed. Perch also reads the chat files each
+  tool writes (`Core/Live.swift` and `App/Watch.swift`), so chats show up without hooks. Hooks
+  are still what makes approvals and questions reliable.
+- **Projects and time** are kept in `~/.perch/book.json`, only on this Mac: 30 days of projects
+  and 60 days of hours. `Core/Projects.swift` works out which project a folder is in by reading
+  its `.git` folder, so macOS may ask to let Perch into Documents or the Desktop.
 - **Limits.** Perch asks each company with the sign-in its tool keeps on this Mac: every 5
   minutes while a chat is working, every 15 otherwise. It never saves a
   sign-in. When one runs out it asks the tool to renew it, with a command that uses none of

@@ -31,6 +31,15 @@ echo '{"claudeAiOauth":{"accessToken":"old","expiresAt":1000}}' > ~/.claude/.cre
 printf '#!/bin/sh\necho "$PERCH_QUIET $*" > ~/fake/asked\n' > ~/fake/claude
 chmod +x ~/fake/claude
 echo 'export PATH="$HOME/fake:$PATH"' >> ~/.zshrc
+# A chat that was open before Perch, in a project, and that no hook ever mentions.
+mkdir -p ~/site/.git ~/.claude/sessions ~/.claude/projects/-Users-x-site
+echo 'ref: refs/heads/main' > ~/site/.git/HEAD
+printf '[remote "origin"]\n\turl = git@github.com:me/site.git\n' > ~/site/.git/config
+sleep 300 & old=$!
+echo '{"type":"user","cwd":"'$HOME'/site","message":{"role":"user","content":"Paint the door"}}
+{"type":"assistant","message":{"role":"assistant","stop_reason":"tool_use","content":[{"type":"tool_use","name":"Edit","input":{"file_path":"/a/door.css"}}]}}' > ~/.claude/projects/-Users-x-site/quiet-1.jsonl
+quiet() { echo '{"pid":'$old',"sessionId":"quiet-1","cwd":"'$HOME'/site","startedAt":'$(date +%s)'000,"status":"'$1'","statusUpdatedAt":'$(date +%s)'000}' > ~/.claude/sessions/$old.json; }
+quiet busy
 open build/Perch.app
 for _ in $(seq 20); do [ -f ~/.perch/pid ] && break; sleep 1; done
 sleep 3
@@ -40,6 +49,8 @@ sleep 1
 say '{"hook_event_name":"PermissionRequest","session_id":"smoke-1","cwd":"/tmp","tool_name":"Bash","tool_input":{"command":"echo hello"}}'
 sleep 3
 cat ~/.perch/status.json; echo
+grep -q '"activity":"Editing door.css"' ~/.perch/status.json && echo "Clicked: saw a chat no hook mentioned"
+grep -q '"project":"github.com/me/site"' ~/.perch/status.json || grep -q 'github.com\\/me\\/site' ~/.perch/status.json && echo "Clicked: knows its project"
 grep -q '"phase":"approval"' ~/.perch/status.json
 grep -q '"title":"Say hello"' ~/.perch/status.json
 [ -z "$(ls ~/.perch/events)" ]
@@ -62,9 +73,10 @@ for t in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
 }
 S
 swiftc build/click.swift -o build/click
-build/click 893 173; sleep 1
+build/click 893 217; sleep 1
 screencapture -x build/pictures/connected.png
 grep -q '/.perch/hook.sh claude claude' ~/.claude/settings.json && echo "Clicked: Connect works"
+for spot in "770 97 projects" "883 97 today"; do set -- $spot; build/click $1 $2; sleep 1; screencapture -x build/pictures/real-$3.png; done
 build/click 923 55; sleep 1
 screencapture -x build/pictures/clicked.png
 # The widget runs locked down. A tiny app with the same limits must read Perch's file and
@@ -84,4 +96,8 @@ got=$($box/MacOS/Box); echo "$got"
 rm ~/.claude/perch-secret
 [ "$got" = "Locked-down read: Say hello, other files: blocked" ]
 du -sh build/Perch.app
+quiet idle; sleep 5
+grep -o '"id":"quiet-1"[^}]*"phase":"done"' ~/.perch/status.json >/dev/null && echo "Clicked: and saw it finish"
+build/click 923 55; sleep 1; build/click 300 600; sleep 1; quiet busy; sleep 5
+screencapture -x build/pictures/real-strip.png
 kill "$(cat ~/.perch/pid)"

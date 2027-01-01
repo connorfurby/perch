@@ -5,6 +5,7 @@ import SwiftUI
 final class Delegate: NSObject, NSApplicationDelegate {
     let model = Model()
     let window = Floating()
+    lazy var strip = Strip(model)
     private var closedAt = Date.distantPast
     var item: NSStatusItem!
 
@@ -14,7 +15,8 @@ final class Delegate: NSObject, NSApplicationDelegate {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.button?.target = self
         item.button?.action = #selector(toggle)
-        window.closed = { [weak self] in self?.closedAt = Date() }
+        window.closed = { [weak self] in self?.closedAt = Date(); self?.draw() }
+        Shortcut.listen { [weak self] in self?.toggle() }
         model.changed = { [weak self] in self?.draw() }
         model.start()
         draw()
@@ -24,7 +26,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    func applicationWillTerminate(_ n: Notification) { if item != nil { try? FileManager.default.removeItem(at: Paths.pid) } }
+    func applicationWillTerminate(_ n: Notification) { if item != nil { model.saveBook(); try? FileManager.default.removeItem(at: Paths.pid) } }
     func applicationShouldHandleReopen(_ a: NSApplication, hasVisibleWindows: Bool) -> Bool { show(); return false }
 
     /// perch://session/<id> from the desktop widget. Only chats Perch already knows open.
@@ -42,6 +44,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
     func show() {
         guard let b = item?.button, let w = b.window, !window.isVisible else { return }
         model.refresh()
+        strip.update(hide: true)
         window.present(below: w.convertToScreen(b.convert(b.bounds, to: nil)), on: w.screen ?? NSScreen.main ?? NSScreen.screens[0]) { room, resize in
             AnyView(Panel(model: model, room: room, resize: resize, close: { [weak window] in window?.dismiss() }))
         }
@@ -50,6 +53,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
     func draw() {
         guard let b = item?.button else { return }
         let s = model.status
+        strip.update(hide: window.isVisible)
         b.image = Icon.menu(peak: s.peak, waiting: s.needsYou.count)
         b.imagePosition = .imageLeading
         b.title = s.peak.map { " \(Int($0.rounded()))%" } ?? ""
@@ -145,8 +149,16 @@ enum Pictures {
         let m = Model()
         m.pretend(.demo)
         let w = Floating()
+        if which.hasPrefix("strip") {
+            let h = NSHostingView(rootView: StripView(model: m))
+            let p = NSPanel(contentRect: NSRect(x: 600, y: 300, width: Strip.width, height: 220), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            p.isOpaque = false; p.backgroundColor = .clear; p.contentView = h; p.level = .statusBar; p.orderFrontRegardless()
+            stageWindows = [back, p]
+            return
+        }
+        let tab = Tab.allCases.first { which.hasPrefix($0.rawValue) } ?? .now
         w.present(below: NSRect(x: screen.frame.midX, y: screen.visibleFrame.maxY, width: 20, height: 22), on: screen) { room, resize in
-            AnyView(Panel(model: m, room: room, settings: which.hasPrefix("settings"), open: which.hasPrefix("settings") ? "claude" : nil, resize: resize))
+            AnyView(Panel(model: m, room: room, tab: tab, composing: which.hasPrefix("compose") ? Compose(text: "Add a dark mode switch", project: "site") : nil, settings: which.hasPrefix("settings"), open: which.hasPrefix("settings") ? "claude" : nil, resize: resize))
         }
         stageWindows = [back, w]
     }
