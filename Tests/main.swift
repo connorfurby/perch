@@ -42,6 +42,9 @@ check(l.count == 1 && l[0].used == 9.5, "Codex limits from its log")
 let k = Limits.grok(obj(#"{"config":{"creditUsagePercent":12.5,"currentPeriod":{"start":"2026-10-01T00:00:00Z","end":"2026-10-08T00:00:00Z"}}}"#))
 check(k.first?.name == "Week" && k.first?.used == 12.5, "Grok limits")
 check(Limits.grok(obj(#"{"monthlyLimit":{"val":2000},"usage":{"totalUsed":{"val":500}}}"#)).first?.used == 25, "Grok's older answer")
+let gu = "Welcome!\n{\n  \"status\": \"ok\", \"period\": \"weekly\", \"usedPercent\": 100, \"resetsAt\": \"2099-01-02T00:17:00Z\", \"partialFailure\": null\n}\n"
+if case .limits(let w) = Limits.grokUsage(gu) { check(w.first?.name == "Week" && w.first?.now() == 100 && w.first?.resets != nil, "Grok's usage command") } else { check(false, "Grok's usage command") }
+check(Limits.grokUsage("{\"status\":\"apiKey\"}") != .unknown && Limits.grokUsage("command not found") == .unknown, "and when it has nothing to say")
 check(Limits.newest([obj(#"{"claudeAiOauth":{"accessToken":"old","expiresAt":1000}}"#), obj(#"{"mcpOAuth":{}}"#), obj(#"{"claudeAiOauth":{"accessToken":"new","expiresAt":9000}}"#)])?.key == "new", "the newest Claude sign-in wins")
 check(Limits.grokKey(obj(#"{"https://accounts.x.ai/sign-in":{"key":"old"},"https://auth.x.ai::1":{"key":"new"}}"#))?.key == "new", "Grok's newer sign-in wins")
 check(Limits.claude([:]).isEmpty && Limits.codex([:]).isEmpty && Limits.grok([:]).isEmpty, "surprises show nothing")

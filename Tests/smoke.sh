@@ -6,13 +6,24 @@ cd "$(dirname "$0")/.."
 # It makes stand-in tools and sign-ins in the home folder, so never on a real person's Mac.
 [ -n "${CI:-}" ] || { echo "This only runs on GitHub."; exit 1; }
 mkdir -p ~/.claude build/pictures
-# A stand-in Grok Build, signed out of the web address but able to answer for itself.
+# A stand-in Grok Build, which greets you, answers, and leaves its helper running.
 mkdir -p ~/.grok ~/fake
 echo '{"https://auth.x.ai::1":{"key":"k","expires_at":"2025-01-01T00:00:00Z","email":"a@b.c"}}' > ~/.grok/auth.json
 cat > ~/fake/grok <<'S'
 #!/bin/sh
 echo "welcome"
-while read -r line; do case "$line" in *_x.ai/billing*) echo '{"jsonrpc":"2.0","id":2,"result":{"config":{"creditUsagePercent":37}}}' ;; esac; done
+[ "$*" = "usage --json" ] || exit 1
+sleep 300 & # the background service a real Grok leaves running
+cat <<'J'
+{
+  "status": "ok",
+  "plan": "Premium",
+  "period": "weekly",
+  "usedPercent": 37,
+  "resetsAt": "2099-01-02T00:17:00Z",
+  "partialFailure": null
+}
+J
 S
 chmod +x ~/fake/grok
 # And a Claude Code whose sign-in has run out. Perch has to ask it to renew.

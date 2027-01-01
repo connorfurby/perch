@@ -91,24 +91,18 @@ enum Fetch {
 
     private static func grok(_ a: Account) async throws -> [Limit] {
         guard let j = json(a.file("auth.json")), let (key, expires) = Limits.grokKey(j) else { throw Failure(note: "Not signed in", signIn: true) }
-        if expires.map({ $0 > Date() }) ?? true,
-           let found = try? Limits.grok(await get("https://cli-chat-proxy.grok.com/v1/billing?format=credits", key, .grok, ["x-xai-token-auth": "xai-grok-cli"])), !found.isEmpty { return found }
-        // Grok Build answers the same question itself, and renews its sign-in on the way.
-        let talk = #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false}}}"# + "\n"
-            + #"{"jsonrpc":"2.0","id":2,"method":"_x.ai/billing","params":{}}"# + "\n"
-        func answer(_ line: String) -> [String: Any]? {
-            guard let j = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any], (j["id"] as? Int) == 2, j["result"] != nil || j["error"] != nil else { return nil }
-            return j
+        // Grok Build's own command for this. It renews the sign-in when it has to.
+        if let d = await Processes.tool("grok usage --json", a, seconds: 45) {
+            switch Limits.grokUsage(String(decoding: d, as: UTF8.self)) {
+            case .limits(let l): return l
+            case .none(let why): throw Failure(note: why)
+            case .unknown: break
+            }
         }
-        guard let d = await Processes.tool("grok agent stdio", a, seconds: 30, input: talk, done: { answer($0) != nil }),
-              let reply = String(decoding: d, as: UTF8.self).components(separatedBy: "\n").lazy.compactMap(answer).first else {
-            throw Failure(note: "Grok Build didn't answer. Is it up to date?", wait: 900)
-        }
-        if let e = reply["error"] as? [String: Any] {
-            let why = "\(e["message"] ?? "") \(e["data"] ?? "")"
-            throw why.lowercased().contains("auth") ? Failure(note: "Signed out", wait: 900, signIn: true) : Failure(note: Board.line(e["message"] as? String ?? "Grok had a problem"), wait: 900)
-        }
-        return Limits.grok(reply["result"] as? [String: Any] ?? [:])
+        if let expires, expires < Date() { throw Failure(note: "Signed out", wait: 900, signIn: true) }
+        // Versions without that command.
+        if let found = try? Limits.grok(await get("https://cli-chat-proxy.grok.com/v1/billing?format=credits", key, .grok, ["x-xai-token-auth": "xai-grok-cli"])), !found.isEmpty { return found }
+        throw Failure(note: "Grok Build isn't answering. Try updating it", wait: 900)
     }
 }
 

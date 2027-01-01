@@ -81,6 +81,25 @@ enum Limits {
         return [Limit(name: label, used: used, resets: end)]
     }
 
+    enum GrokAnswer: Equatable { case limits([Limit]), none(String), unknown }
+
+    /// What `grok usage --json` prints, as its manual describes it. A terminal's welcome words
+    /// may come first.
+    static func grokUsage(_ text: String) -> GrokAnswer {
+        guard let from = text.range(of: "{\n") ?? text.range(of: "{\""), let to = text.lastIndex(of: "}"), from.lowerBound < to,
+              let j = (try? JSONSerialization.jsonObject(with: Data(text[from.lowerBound...to].utf8))) as? [String: Any] else { return .unknown }
+        switch j["status"] as? String {
+        case "ok":
+            guard let used = number(j["usedPercent"]) else { return .none("Grok doesn't know your usage yet") }
+            let period = ["weekly": "Week", "monthly": "Month"][j["period"] as? String ?? ""] ?? "Plan"
+            return .limits([Limit(name: period, used: used, resets: date(j["resetsAt"]))])
+        case "managedByTeam": return .none("Your team manages this limit")
+        case "apiKey": return .none("Signed in with an API key, so there is no plan limit")
+        case "modelEndpoint", "selfMetered", "noBillingData": return .none("No plan limits to show")
+        default: return .unknown
+        }
+    }
+
     /// Claude Code can leave more than one copy of a sign-in behind. The newest is the live one.
     static func newest(_ all: [[String: Any]]) -> (key: String, expires: Date?)? {
         all.compactMap { j -> (key: String, expires: Date?)? in
