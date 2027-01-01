@@ -64,7 +64,12 @@ enum Limits {
     }
 
     static func grok(_ j: [String: Any]) -> [Limit] {
-        guard let c = j["config"] as? [String: Any] else { return [] }
+        guard let c = j["config"] as? [String: Any] else {
+            // The older answer counts cents.
+            func cents(_ v: Any?) -> Double? { number((v as? [String: Any])?["val"]) }
+            guard let cap = cents(j["monthlyLimit"]), cap > 0, let spent = cents((j["usage"] as? [String: Any])?["totalUsed"]) else { return [] }
+            return [Limit(name: "Month", used: spent / cap * 100, resets: date((j["billingCycle"] as? [String: Any])?["billingPeriodEnd"]))]
+        }
         func val(_ k: String) -> Double? { number((c[k] as? [String: Any])?["val"]) }
         var used = number(c["creditUsagePercent"])
         if used == nil, let spent = val("onDemandUsed"), let cap = val("onDemandCap"), cap > 0 { used = spent / cap * 100 }
@@ -74,6 +79,14 @@ enum Limits {
         var label = "Credits"
         if let a = date(period?["start"]), let b = date(period?["end"]) { label = name(seconds: b.timeIntervalSince(a)) }
         return [Limit(name: label, used: used, resets: end)]
+    }
+
+    /// Claude Code can leave more than one copy of a sign-in behind. The newest is the live one.
+    static func newest(_ all: [[String: Any]]) -> (key: String, expires: Date?)? {
+        all.compactMap { j -> (key: String, expires: Date?)? in
+            guard let o = j["claudeAiOauth"] as? [String: Any], let key = o["accessToken"] as? String, !key.isEmpty else { return nil }
+            return (key, number(o["expiresAt"]).map { Date(timeIntervalSince1970: $0 / 1000) })
+        }.max { ($0.expires ?? .distantPast) < ($1.expires ?? .distantPast) }
     }
 
     /// Grok's sign-in file is keyed by the address that issued each key.

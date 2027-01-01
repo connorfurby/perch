@@ -166,9 +166,10 @@ private struct Tile: View {
     var account: Account
     var model: Model
     var close: () -> Void
+    private var out: Bool { usage.signIn == true }
 
     var body: some View {
-        Button { Opener.website(account); close() } label: {
+        Button { out ? model.signIn(account) : Opener.website(account); close() } label: {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 10) {
                     Ring(agent: usage.agent, used: usage.tightest?.now())
@@ -186,7 +187,7 @@ private struct Tile: View {
                             Text(l.name).foregroundStyle(.secondary)
                             Spacer(minLength: 2)
                             Text("\(Int(l.now().rounded()))%").fontWeight(.semibold)
-                            if let r = l.resets, r > Date() { Text(short(r.timeIntervalSinceNow)).foregroundStyle(.secondary).frame(minWidth: 40, alignment: .trailing) }
+                            Text(l.resets.flatMap { $0 > Date() ? short($0.timeIntervalSinceNow) : nil } ?? "").foregroundStyle(.secondary).frame(minWidth: 42, alignment: .trailing)
                         }
                         .font(.system(size: 11)).monospacedDigit().lineLimit(1)
                     }
@@ -194,6 +195,10 @@ private struct Tile: View {
                 if let n = usage.note {
                     Text(usage.updated.map { "\(n). From \(short(Date().timeIntervalSince($0))) ago" } ?? n)
                         .font(.system(size: 11)).foregroundStyle(.secondary).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                }
+                if out {
+                    Text("Sign In").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                        .frame(maxWidth: .infinity).frame(height: 24).background(Color.accentColor, in: Capsule())
                 }
                 Spacer(minLength: 0)
             }
@@ -203,11 +208,11 @@ private struct Tile: View {
         }
         .buttonStyle(.plain)
         .glass(24, press: true)
-        .help("Open \(usage.agent.name)\(account.browser.map { " in \($0.label)" } ?? "")")
+        .help(out ? "Sign in to \(usage.name)" : "Open \(usage.agent.name)\(account.browser.map { " in \($0.label)" } ?? "")")
         .contextMenu {
             Button("Open Website") { Opener.website(account); close() }
             Button("New Chat") { Opener.newChat(account); close() }
-            Button("Sign In Again") { Opener.signIn(account); close() }
+            Button("Sign In Again") { model.signIn(account); close() }
         }
     }
 }
@@ -352,10 +357,10 @@ private struct AccountRow: View {
             }
             HStack(spacing: 8) {
                 if email == nil {
-                    Button("Sign In") { Opener.signIn(account); close() }.buttonStyle(.borderedProminent)
+                    Button("Sign In") { model.signIn(account); close() }.buttonStyle(.borderedProminent)
                 } else {
                     Button("Website") { Opener.website(account); close() }
-                    Button("Sign In Again") { Opener.signIn(account); close() }
+                    Button("Sign In Again") { model.signIn(account); close() }
                 }
                 Spacer()
                 Button("Remove") { open = nil; model.remove(account) }.help("Takes it off this list. The sign-in and chats stay on your Mac.")

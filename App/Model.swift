@@ -131,7 +131,10 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
         }
         survey()
         // Hooks from an older Perch don't say whose they are.
-        for a in accounts where connected.contains(a.id) { try? Hooks.set(a, on: true) }
+        for a in accounts where connected.contains(a.id) {
+            let moved = (try? Hooks.set(a, on: true)) ?? false
+            if moved, a.agent == .codex { trouble = "Perch updated its Codex hook. Type /hooks in Codex and trust it again." }
+        }
         drain()
         look()
         if phone, Phone.ready { Phone.install() }
@@ -204,10 +207,19 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
         fetch(every: board.sessions.values.contains { $0.phase == .working } ? 300 : 900)
     }
 
+    /// Opens the sign-in, then looks often for a few minutes so the numbers appear by themselves.
+    func signIn(_ a: Account) {
+        Opener.signIn(a)
+        signingIn[a.id] = Date().addingTimeInterval(300)
+    }
+    private var signingIn: [String: Date] = [:]
+
     func refresh() { survey(); fetch(every: 60) }
 
     private func fetch(every gap: TimeInterval) {
         let due = shown.filter { a in
+            // While you're signing in, earlier failures don't count.
+            if let until = signingIn[a.id], until > Date() { return Date().timeIntervalSince(lastTry[a.id] ?? .distantPast) >= 20 }
             if let n = nextFetch[a.id], n > Date() { return false }
             return Date().timeIntervalSince(lastTry[a.id] ?? .distantPast) >= gap
         }
@@ -219,9 +231,10 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
                 var u = usage[a.id] ?? Usage(account: a.id, agent: a.agent, name: a.name)
                 do {
                     let l = try await Fetch.limits(a)
-                    if l.isEmpty { u.note = "No plan limits to show" } else { u = Usage(account: a.id, agent: a.agent, name: a.name, limits: l, updated: Date()) }
+                    if l.isEmpty { u.note = "No plan limits to show" } else { u = Usage(account: a.id, agent: a.agent, name: a.name, limits: l, updated: Date()); nextFetch[a.id] = nil; signingIn[a.id] = nil }
                 } catch let f as Fetch.Failure {
                     u.note = f.note
+                    u.signIn = f.signIn
                     if f.wait > 0 { nextFetch[a.id] = Date().addingTimeInterval(f.wait) }
                 } catch { u.note = "Couldn't check" }
                 usage[a.id] = u

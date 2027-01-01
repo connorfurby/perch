@@ -65,7 +65,9 @@ if told to. An account in Perch is one of those folders:
   in `~/.perch/events`, which the app reads at once. It prints nothing, so it can't approve or
   change anything, and does nothing when Perch is closed.
 - **Limits.** Perch asks each company with the sign-in its tool keeps on this Mac: every 5
-  minutes while a chat is working, every 15 otherwise. It never renews or saves a sign-in.
+  minutes while a chat is working, every 15 otherwise. It never saves a
+  sign-in. When one runs out it asks the tool to renew it, with a command that uses none of
+  your plan.
   These addresses aren't published APIs and can change; `Core/Limits.swift` and
   `App/Fetch.swift` are the places to fix.
 - **Settings files.** The first change leaves a copy ending in `.before-perch`. Turning off

@@ -36,21 +36,44 @@ enum Processes {
     }
 
     /// Runs a program off the main thread and hands back what it printed, or nil if it failed.
-    static func run(_ path: String, _ args: [String], cwd: String? = nil) async -> Data? {
-        await withCheckedContinuation { done in
+    /// With `input`, it is a conversation: the lines go in and the program runs until it has
+    /// printed a line `done` likes.
+    static func run(_ path: String, _ args: [String], cwd: String? = nil, seconds: Double = 30, input: String? = nil, done: ((String) -> Bool)? = nil) async -> Data? {
+        await withCheckedContinuation { reply in
             DispatchQueue.global(qos: .utility).async {
-                let p = Process(), out = Pipe()
+                let p = Process(), out = Pipe(), into = Pipe()
                 p.executableURL = URL(fileURLWithPath: path)
                 p.arguments = args
                 if let cwd, FileManager.default.fileExists(atPath: cwd) { p.currentDirectoryURL = URL(fileURLWithPath: cwd) }
                 p.standardOutput = out
                 p.standardError = FileHandle.nullDevice
-                p.standardInput = FileHandle.nullDevice
-                do { try p.run() } catch { done.resume(returning: nil); return }
-                let data = out.fileHandleForReading.readDataToEndOfFile()
+                p.standardInput = input == nil ? FileHandle.nullDevice : into
+                do { try p.run() } catch { reply.resume(returning: nil); return }
+                let limit = DispatchWorkItem { if p.isRunning { p.terminate(); usleep(500_000); if p.isRunning { kill(p.processIdentifier, SIGKILL) } } }
+                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + seconds, execute: limit)
+                if let input {
+                    fcntl(into.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+                    try? into.fileHandleForWriting.write(contentsOf: Data(input.utf8))
+                }
+                var data = Data(), found = false
+                while !found {
+                    let more = out.fileHandleForReading.availableData
+                    if more.isEmpty { break }
+                    data += more
+                    if let done { found = String(decoding: data, as: UTF8.self).components(separatedBy: "\n").dropLast().contains(where: done) }
+                }
+                if found { p.terminate() }
+                try? into.fileHandleForWriting.close()
                 p.waitUntilExit()
-                done.resume(returning: p.terminationStatus == 0 ? data : nil)
+                limit.cancel()
+                reply.resume(returning: found || (done == nil && p.terminationStatus == 0) ? data : nil)
             }
         }
+    }
+
+    /// Runs one of the tools the way your terminal would find it, as one account, without
+    /// Perch's own hook noticing.
+    static func tool(_ command: String, _ a: Account, seconds: Double, input: String? = nil, done: ((String) -> Bool)? = nil) async -> Data? {
+        await run("/bin/zsh", ["-lic", "export PERCH_QUIET=1; exec env \(a.prefix)\(command)"], cwd: Paths.root.path, seconds: seconds, input: input, done: done)
     }
 }

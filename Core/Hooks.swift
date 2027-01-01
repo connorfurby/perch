@@ -40,7 +40,7 @@ enum Hooks {
         var out = without(settings)
         var hooks = out["hooks"] as? [String: Any] ?? [:]
         for (event, matcher) in events(a.agent) {
-            var group: [String: Any] = ["hooks": [["type": "command", "command": "\(command) \(a.agent.rawValue) \(quoted(a.id))", "timeout": 5] as [String: Any]]]
+            var group: [String: Any] = ["hooks": [["type": "command", "command": "\(command) \(a.agent.rawValue) \(quoted(a.id))", "timeout": event == "SessionEnd" ? 3 : 5] as [String: Any]]]
             if let matcher { group["matcher"] = matcher }
             hooks[event] = (hooks[event] as? [Any] ?? []) + [group]
         }
@@ -72,20 +72,23 @@ enum Hooks {
         }
     }
 
-    static func set(_ a: Account, on: Bool, home: URL = Paths.home) throws {
+    /// Returns whether the file had to change.
+    @discardableResult static func set(_ a: Account, on: Bool, home: URL = Paths.home) throws -> Bool {
         let fm = FileManager.default
         // Follow a link, so dotfiles kept in another folder stay linked.
         let url = a.file(files[a.agent]!).resolvingSymlinksInPath()
-        if !on, !fm.fileExists(atPath: url.path) { return }
+        if !on, !fm.fileExists(atPath: url.path) { return false }
         let old = try read(url)
         let new = on ? with(old, a, command: quoted(home.appendingPathComponent(".perch/hook.sh").path)) : without(old)
-        if a.agent == .grok, new.isEmpty { try? fm.removeItem(at: url); return }
+        if a.agent == .grok, new.isEmpty { try? fm.removeItem(at: url); return true }
+        if NSDictionary(dictionary: new).isEqual(to: old) { return false }
         try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let backup = url.appendingPathExtension("before-perch")
         if fm.fileExists(atPath: url.path), !fm.fileExists(atPath: backup.path) { try fm.copyItem(at: url, to: backup) }
         let mode = (try? fm.attributesOfItem(atPath: url.path))?[.posixPermissions]
         try JSONSerialization.data(withJSONObject: new, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]).write(to: url, options: .atomic)
         if let mode { try? fm.setAttributes([.posixPermissions: mode], ofItemAtPath: url.path) }
+        return true
     }
 
     /// What the agents run. It only leaves a note for the app: it prints nothing, so it can't
@@ -100,7 +103,7 @@ enum Hooks {
     account=$2
     app=
     [ -f "$d/pid" ] && read -r app < "$d/pid"
-    if [ -z "$app" ] || ! kill -0 "$app" 2>/dev/null; then cat > /dev/null; exit 0; fi
+    if [ -n "$PERCH_QUIET" ] || [ -z "$app" ] || ! kill -0 "$app" 2>/dev/null; then cat > /dev/null; exit 0; fi
     p=$PPID; pid=0; tty=; i=0
     while [ "$i" -lt 6 ] && [ "${p:-0}" -gt 1 ]; do
       set -- $(ps -o ppid= -o tty= -o comm= -p "$p" 2>/dev/null)

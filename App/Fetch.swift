@@ -1,12 +1,13 @@
 import Foundation
 
 /// Asks each company how much of your plan is used, with the sign-in its own tool already
-/// keeps on this Mac. Keys are read when needed, sent only to that company, and never stored,
-/// refreshed or logged here.
+/// keeps on this Mac. Keys are read when needed, sent only to that company, and never stored or
+/// logged here. When one runs out, the tool itself is asked to renew it.
 enum Fetch {
     struct Failure: Error {
         var note: String
         var wait: TimeInterval = 0
+        var signIn = false
     }
 
     private static let web: URLSession = {
@@ -42,7 +43,7 @@ enum Fetch {
         guard let (data, response) = try? await web.data(for: r), let http = response as? HTTPURLResponse else { throw Failure(note: "Offline") }
         switch http.statusCode {
         case 200: break
-        case 401, 403: throw Failure(note: "Open \(a.tool) to sign in again")
+        case 401, 403: throw Failure(note: "Signed out", signIn: true)
         case 429: throw Failure(note: "Asked too often, will retry", wait: max(900, Double(http.value(forHTTPHeaderField: "Retry-After") ?? "") ?? 0))
         default: throw Failure(note: "\(a.name) isn't answering (\(http.statusCode))")
         }
@@ -50,20 +51,33 @@ enum Fetch {
         return j
     }
 
-    private static func claude(_ a: Account) async throws -> [Limit] {
-        var j: [String: Any]?
-        if let d = await Processes.run("/usr/bin/security", ["find-generic-password", "-s", a.keychain, "-w"]) {
-            j = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any]
+    private static func claudeKey(_ a: Account) async -> (key: String, expires: Date?)? {
+        var all: [[String: Any]] = []
+        for who in [["-a", NSUserName()], []] {
+            if let d = await Processes.run("/usr/bin/security", ["find-generic-password", "-s", a.keychain] + who + ["-w"]),
+               let j = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] { all.append(j) }
         }
-        if j?["claudeAiOauth"] == nil { j = json(a.file(".credentials.json")) }
-        guard let o = j?["claudeAiOauth"] as? [String: Any], let key = o["accessToken"] as? String else { throw Failure(note: "Not signed in") }
-        // Milliseconds. Claude Code renews this itself the next time you use it.
-        if let e = Limits.number(o["expiresAt"]), e / 1000 < Date().timeIntervalSince1970 { throw Failure(note: "Updates next time you use Claude Code") }
-        return Limits.claude(try await get("https://api.anthropic.com/api/oauth/usage", key, .claude, ["anthropic-beta": "oauth-2025-04-20"]))
+        if let j = json(a.file(".credentials.json")) { all.append(j) }
+        return Limits.newest(all)
+    }
+
+    private static func claude(_ a: Account) async throws -> [Limit] {
+        func ask(_ key: String) async throws -> [Limit] {
+            Limits.claude(try await get("https://api.anthropic.com/api/oauth/usage", key, .claude, ["anthropic-beta": "oauth-2025-04-20"]))
+        }
+        guard let now = await claudeKey(a) else { throw Failure(note: "Not signed in", signIn: true) }
+        if now.expires.map({ $0 > Date() }) ?? true {
+            do { return try await ask(now.key) } catch let f as Failure where f.signIn {}
+        }
+        // Claude Code renews an old sign-in when it starts. Asking for /usage starts it without
+        // using any of the plan.
+        _ = await Processes.tool("claude -p /usage --no-session-persistence", a, seconds: 45)
+        guard let new = await claudeKey(a), new.key != now.key else { throw Failure(note: "Signed out", wait: 1800, signIn: true) }
+        return try await ask(new.key)
     }
 
     private static func codex(_ a: Account) async throws -> [Limit] {
-        guard let t = json(a.file("auth.json"))?["tokens"] as? [String: Any], let key = t["access_token"] as? String else { throw Failure(note: "Not signed in") }
+        guard let t = json(a.file("auth.json"))?["tokens"] as? [String: Any], let key = t["access_token"] as? String else { throw Failure(note: "Not signed in", signIn: true) }
         var headers: [String: String] = [:]
         if let id = t["account_id"] as? String { headers["chatgpt-account-id"] = id }
         do { return Limits.codex(try await get("https://chatgpt.com/backend-api/wham/usage", key, .codex, headers)) }
@@ -76,9 +90,25 @@ enum Fetch {
     }
 
     private static func grok(_ a: Account) async throws -> [Limit] {
-        guard let j = json(a.file("auth.json")), let (key, expires) = Limits.grokKey(j) else { throw Failure(note: "Not signed in") }
-        if let expires, expires < Date() { throw Failure(note: "Updates next time you use Grok Build") }
-        return Limits.grok(try await get("https://cli-chat-proxy.grok.com/v1/billing?format=credits", key, .grok, ["x-xai-token-auth": "xai-grok-cli"]))
+        guard let j = json(a.file("auth.json")), let (key, expires) = Limits.grokKey(j) else { throw Failure(note: "Not signed in", signIn: true) }
+        if expires.map({ $0 > Date() }) ?? true,
+           let found = try? Limits.grok(await get("https://cli-chat-proxy.grok.com/v1/billing?format=credits", key, .grok, ["x-xai-token-auth": "xai-grok-cli"])), !found.isEmpty { return found }
+        // Grok Build answers the same question itself, and renews its sign-in on the way.
+        let talk = #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false}}}"# + "\n"
+            + #"{"jsonrpc":"2.0","id":2,"method":"_x.ai/billing","params":{}}"# + "\n"
+        func answer(_ line: String) -> [String: Any]? {
+            guard let j = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any], (j["id"] as? Int) == 2, j["result"] != nil || j["error"] != nil else { return nil }
+            return j
+        }
+        guard let d = await Processes.tool("grok agent stdio", a, seconds: 30, input: talk, done: { answer($0) != nil }),
+              let reply = String(decoding: d, as: UTF8.self).components(separatedBy: "\n").lazy.compactMap(answer).first else {
+            throw Failure(note: "Grok Build didn't answer. Is it up to date?", wait: 900)
+        }
+        if let e = reply["error"] as? [String: Any] {
+            let why = "\(e["message"] ?? "") \(e["data"] ?? "")"
+            throw why.lowercased().contains("auth") ? Failure(note: "Signed out", wait: 900, signIn: true) : Failure(note: Board.line(e["message"] as? String ?? "Grok had a problem"), wait: 900)
+        }
+        return Limits.grok(reply["result"] as? [String: Any] ?? [:])
     }
 }
 
@@ -131,8 +161,14 @@ enum Logs {
                 let lines = head(url).compactMap { l in (l["payload"] as? [String: Any]).map { (l["type"] as? String ?? "", $0) } }
                 guard let meta = lines.first(where: { $0.0 == "session_meta" })?.1, let id = meta["id"] as? String else { continue }
                 var s = Session(id: id, agent: .codex, account: a.id, cwd: meta["cwd"] as? String ?? "", since: date, updated: date, transcript: url.path)
-                s.title = Board.line(lines.lazy.compactMap { $0.1["type"] as? String == "user_message" ? $0.1["message"] as? String : nil }.first ?? "")
-                if !s.title.isEmpty { out.append(s) }
+                let said = lines.compactMap { _, p -> String? in
+                    if p["type"] as? String == "user_message" { return p["message"] as? String }
+                    guard p["type"] as? String == "message", p["role"] as? String == "user" else { return nil }
+                    return (p["content"] as? [[String: Any]])?.lazy.compactMap { $0["text"] as? String }.first
+                }
+                // The first few are often instructions Codex adds by itself.
+                s.title = Board.line(said.first { !$0.hasPrefix("<") && !$0.hasPrefix("#") && !$0.isEmpty } ?? "")
+                if !said.isEmpty { out.append(s) }
             }
         }
         return out

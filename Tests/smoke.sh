@@ -3,7 +3,23 @@
 set -euo pipefail
 sw_vers -productVersion
 cd "$(dirname "$0")/.."
+# It makes stand-in tools and sign-ins in the home folder, so never on a real person's Mac.
+[ -n "${CI:-}" ] || { echo "This only runs on GitHub."; exit 1; }
 mkdir -p ~/.claude build/pictures
+# A stand-in Grok Build, signed out of the web address but able to answer for itself.
+mkdir -p ~/.grok ~/fake
+echo '{"https://auth.x.ai::1":{"key":"k","expires_at":"2025-01-01T00:00:00Z","email":"a@b.c"}}' > ~/.grok/auth.json
+cat > ~/fake/grok <<'S'
+#!/bin/sh
+echo "welcome"
+while read -r line; do case "$line" in *_x.ai/billing*) echo '{"jsonrpc":"2.0","id":2,"result":{"config":{"creditUsagePercent":37}}}' ;; esac; done
+S
+chmod +x ~/fake/grok
+# And a Claude Code whose sign-in has run out. Perch has to ask it to renew.
+echo '{"claudeAiOauth":{"accessToken":"old","expiresAt":1000}}' > ~/.claude/.credentials.json
+printf '#!/bin/sh\necho "$PERCH_QUIET $*" > ~/fake/asked\n' > ~/fake/claude
+chmod +x ~/fake/claude
+echo 'export PATH="$HOME/fake:$PATH"' >> ~/.zshrc
 open build/Perch.app
 for _ in $(seq 20); do [ -f ~/.perch/pid ] && break; sleep 1; done
 sleep 3
@@ -19,6 +35,11 @@ grep -q '"title":"Say hello"' ~/.perch/status.json
 ps -o rss=,%cpu=,time= -p "$(cat ~/.perch/pid)" | awk '{print "Memory " int($1/1024) " MB, CPU " $2 "%, total " $3}'
 screencapture -x build/pictures/real.png || true
 echo "Widget: $(pluginkit -m -i com.connorfurby.perch.widget -v || true)"
+for _ in $(seq 20); do grep -q '"used":37' ~/.perch/status.json && break; sleep 1; done
+grep -q '"used":37' ~/.perch/status.json && echo "Clicked: Grok answered for itself"
+[ "$(cat ~/fake/asked)" = "1 -p /usage --no-session-persistence" ] && echo "Clicked: Claude was asked to renew"
+grep -q "Signed out" ~/.perch/status.json
+screencapture -x build/pictures/signedout.png
 # Press the real buttons: Connect has to reach Claude Code's settings, then open settings.
 cat > build/click.swift <<'S'
 import CoreGraphics

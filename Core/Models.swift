@@ -68,6 +68,8 @@ struct Usage: Codable, Identifiable, Equatable {
     var updated: Date?
     /// Why the numbers are missing or old, in words.
     var note: String?
+    /// Only signing in again will bring the numbers back.
+    var signIn: Bool?
     var id: String { account }
     /// The window that is closest to running out.
     var tightest: Limit? { limits.max { $0.now() < $1.now() } }
