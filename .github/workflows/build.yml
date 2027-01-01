@@ -3,7 +3,7 @@
 name: Build
 on:
   push:
-    branches: [main]
+    branches: [main, desktop-mission-control]
     paths-ignore: ["**.md"]
   pull_request:
     paths-ignore: ["**.md"]
