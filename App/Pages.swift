@@ -35,7 +35,7 @@ struct Composer: View {
         }
         .padding(14)
         .glass(24)
-        .onAppear { typing = true }
+        .task { try? await Task.sleep(for: .milliseconds(80)); typing = true }
     }
 
     private func start() {

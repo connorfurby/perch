@@ -109,14 +109,18 @@ rm ~/.claude/perch-secret
 du -sh build/Perch.app
 quiet idle; sleep 5
 grep -o '"id":"quiet-1"[^}]*"phase":"done"' ~/.perch/status.json >/dev/null && echo "Clicked: and saw it finish"
-build/click 923 55; sleep 1; build/click 877 55; sleep 1
+build/click 923 55; sleep 1; build/click 877 55; sleep 1; screencapture -x build/pictures/real-plus.png
 build/type "Say \"hi\" \$HOME"; sleep 1; screencapture -x build/pictures/real-compose.png
 build/type $'\n'
 for _ in $(seq 15); do [ -f ~/fake/started ] && break; sleep 1; done
+echo "Clicked: sent $(cat ~/fake/started)"
 grep -qF '|Say "hi" $HOME' ~/fake/started && echo "Clicked: a typed task reached an agent"
 osascript -e 'quit app "Terminal"' || pkill Terminal || true
 quiet busy; sleep 5
 screencapture -x build/pictures/real-strip.png
 echo '{"hook_event_name":"StopFailure","session_id":"quiet-1","error":"rate_limit"}' | ~/.perch/hook.sh claude; sleep 1
 open build/Perch.app; sleep 2; screencapture -x build/pictures/real-full.png
+build/click 709 348
+for _ in $(seq 10); do grep -q "Carry on" ~/fake/started && break; sleep 1; done
+grep -q "$HOME/site|Carry on" ~/fake/started && grep -q "Paint the door" ~/fake/started && echo "Clicked: Continue hands the chat over"
 kill "$(cat ~/.perch/pid)"
