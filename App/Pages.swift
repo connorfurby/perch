@@ -15,7 +15,10 @@ struct Composer: View {
                 .textFieldStyle(.plain).lineLimit(2...6).focused($typing)
                 .padding(10)
                 .background(Color.wash(0.18), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .onSubmit(start)
+                .onSubmit {
+                    // macOS 15 also says "submit" when the box first gets the cursor.
+                    if let e = NSApp.currentEvent, e.type == .keyDown, [36, 76].contains(e.keyCode) { start() }
+                }
             HStack(spacing: 8) {
                 Picker("Project", selection: c.project) {
                     Text("No project").tag("")
