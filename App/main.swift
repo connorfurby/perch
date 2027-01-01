@@ -18,6 +18,21 @@ final class Delegate: NSObject, NSApplicationDelegate {
         window.closed = { [weak self] in self?.closedAt = Date(); self?.draw() }
         Shortcut.listen { [weak self] in self?.toggle() }
         model.changed = { [weak self] in self?.draw() }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.model.refresh() }
+        }
+        let menu = NSMenu()
+        let edit = NSMenu(title: "Edit")
+        for (label, selector, key) in [("Undo","undo:","z"),("Cut","cut:","x"),("Copy","copy:","c"),("Paste","paste:","v"),("Select All","selectAll:","a")] {
+            edit.addItem(withTitle: label, action: NSSelectorFromString(selector), keyEquivalent: key)
+        }
+        let application = NSMenu(title: "Perch")
+        application.addItem(withTitle: "Quit Perch", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let appItem = NSMenuItem(), editItem = NSMenuItem()
+        menu.addItem(appItem); appItem.submenu = application
+        menu.addItem(editItem); editItem.submenu = edit
+        NSApp.mainMenu = menu
+        NSApp.servicesProvider = self
         model.start()
         draw()
         if !UserDefaults.standard.bool(forKey: "opened") {
@@ -32,7 +47,16 @@ final class Delegate: NSObject, NSApplicationDelegate {
     /// perch://session/<id> from the desktop widget. Only chats Perch already knows open.
     func application(_ a: NSApplication, open urls: [URL]) {
         guard let u = urls.first, u.scheme == "perch" else { return }
-        if u.host == "session" { model.open(u.lastPathComponent) } else { show() }
+        if u.host == "mission" { model.mission.show() }
+        else if u.host == "launch" {
+            let path = URLComponents(url: u, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "folder" }?.value ?? ""
+            model.mission.show(.launch, folder: path.hasPrefix("/") ? path : "")
+        } else if u.host == "session" { model.open(u.lastPathComponent) } else { show() }
+    }
+
+    @objc func newPerchTask(_ pasteboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>) {
+        guard let url = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])?.first as? URL else { return }
+        model.mission.show(.launch, folder: url.hasDirectoryPath ? url.path : url.deletingLastPathComponent().path)
     }
 
     @objc func toggle() {
@@ -55,6 +79,9 @@ final class Delegate: NSObject, NSApplicationDelegate {
         let s = model.status
         strip.update(hide: window.isVisible)
         b.image = Icon.menu(peak: s.peak, waiting: s.needsYou.count)
+        if s.needsYou.isEmpty, let icon = UserDefaults.standard.string(forKey: "menuIcon"), !icon.isEmpty {
+            b.image = NSImage(systemSymbolName: icon, accessibilityDescription: "Perch")
+        }
         b.imagePosition = .imageLeading
         b.title = s.peak.map { " \(Int($0.rounded()))%" } ?? ""
         b.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
@@ -149,6 +176,12 @@ enum Pictures {
         let m = Model()
         m.pretend(.demo)
         let w = Floating()
+        if which.hasPrefix("mission") {
+            m.mission.show(.overview)
+            stageWindows = [back]
+            stageModel = m
+            return
+        }
         if which.hasPrefix("strip") {
             let h = NSHostingView(rootView: StripView(model: m))
             let p = NSPanel(contentRect: NSRect(x: 600, y: 300, width: Strip.width, height: 220), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -162,6 +195,7 @@ enum Pictures {
         }
         stageWindows = [back, w]
     }
+    static var stageModel: Model?
     static var stageWindows: [NSWindow] = []
 }
 

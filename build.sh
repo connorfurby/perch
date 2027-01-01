@@ -14,7 +14,7 @@ min=14.0
 mkdir -p "$out"
 
 if [ "${1:-}" = test ]; then
-  swiftc -swift-version 5 Core/Models.swift Core/Accounts.swift Core/Board.swift Core/Asks.swift Core/Cloud.swift Core/Live.swift Core/Projects.swift Core/Limits.swift Core/Hooks.swift Tests/main.swift -o "$out/tests"
+  swiftc -swift-version 5 Core/Models.swift Core/Accounts.swift Core/Board.swift Core/Asks.swift Core/Cloud.swift Core/Live.swift Core/Projects.swift Core/Limits.swift Core/Hooks.swift Core/Logs.swift Core/Flight.swift Core/Repository.swift Tests/main.swift -o "$out/tests"
   exec "$out/tests"
 fi
 
@@ -78,13 +78,28 @@ plist "$app/Contents/Info.plist" Perch $id APPL "<key>LSUIElement</key><true/>
 <key>CFBundleIconFile</key><string>Perch</string>
 <key>NSAppleEventsUsageDescription</key><string>Perch uses this to bring forward the terminal tab your chat is in.</string>
 $(for k in Desktop Documents Downloads; do echo "<key>NS${k}FolderUsageDescription</key><string>Perch looks here only to see which project a chat belongs to.</string>"; done)
+<key>NSServices</key><array><dict>
+<key>NSMenuItem</key><dict><key>default</key><string>New Perch Task</string></dict>
+<key>NSMessage</key><string>newPerchTask</string><key>NSPortName</key><string>Perch</string>
+<key>NSSendTypes</key><array><string>public.file-url</string></array></dict></array>
 <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>$id</string><key>CFBundleURLSchemes</key><array><string>perch</string></array></dict></array>"
 plist "$ext/Contents/Info.plist" PerchWidget $id.widget "XPC!" "<key>NSExtension</key><dict><key>NSExtensionPointIdentifier</key><string>com.apple.widgetkit-extension</string></dict>"
 
-# Signed for this Mac, without a paid Apple account.
-codesign --force --sign "${SIGN:--}" --entitlements Widget/Widget.entitlements "$ext"
-codesign --force --sign "${SIGN:--}" "$app"
+# Default to local signing. Developer ID builds can optionally be notarized.
+identity=${SIGN:--}
+signing=(--force --sign "$identity")
+if [ "$identity" != "-" ]; then signing+=(--options runtime --timestamp); fi
+codesign "${signing[@]}" --entitlements Widget/Widget.entitlements "$ext"
+codesign "${signing[@]}" "$app"
 codesign --verify --deep --strict "$app"
+if [ -n "${NOTARY_PROFILE:-}" ]; then
+  [ "$identity" != "-" ] || { echo "Set SIGN to your Developer ID Application identity."; exit 1; }
+  ditto -c -k --keepParent "$app" "$out/Notarize.zip"
+  xcrun notarytool submit "$out/Notarize.zip" --keychain-profile "$NOTARY_PROFILE" --wait
+  xcrun stapler staple "$app"
+  xcrun stapler validate "$app"
+  spctl --assess --type execute "$app"
+fi
 echo "Built $app"
 
 if [ "${1:-}" = install ]; then

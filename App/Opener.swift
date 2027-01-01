@@ -26,6 +26,9 @@ enum Opener {
             // rather than start a second copy of a live chat.
             let terminals = ["com.mitchellh.ghostty", "com.googlecode.iterm2", "dev.warp.Warp-Stable", "net.kovidgoyal.kitty", "com.github.wez.wezterm", "com.apple.Terminal"]
             terminals.lazy.compactMap { NSRunningApplication.runningApplications(withBundleIdentifier: $0).first }.first?.activate()
+        } else if s.agent == .codex, s.pid == 0, s.phase != .recent,
+                  let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.openai.codex").first {
+            codexApp(s, app)
         } else if s.entry == "claude-desktop" {
             desktop(s, account, nil)
         } else {
@@ -102,15 +105,15 @@ enum Opener {
     }
 
     /// Starts a chat in a folder, with its first message already sent if there is one.
-    static func start(_ a: Account, folder: String = "", prompt: String = "") {
+    @discardableResult static func start(_ a: Account, folder: String = "", prompt: String = "") -> Bool {
         let text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { run(a.command, a, folder: folder); return }
+        guard !text.isEmpty else { return run(a.command, a, folder: folder) }
         // Through a file, so nothing in the message can be taken for a command.
         let file = Paths.root.appendingPathComponent("ask-\(UUID().uuidString).md")
-        guard (try? (text.hasPrefix("-") ? " " + text : text).write(to: file, atomically: true, encoding: .utf8)) != nil else { return }
+        guard (try? (text.hasPrefix("-") ? " " + text : text).write(to: file, atomically: true, encoding: .utf8)) != nil else { return false }
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
         let p = quoted(file.path)
-        run("ask=$(cat \(p)); rm -f \(p); exec \(a.command) \"$ask\"", a, folder: folder, stay: true)
+        return run("ask=$(cat \(p)); rm -f \(p); exec \(a.command) \"$ask\"", a, folder: folder, stay: true)
     }
 
     static func signIn(_ a: Account) {
@@ -123,16 +126,16 @@ enum Opener {
     }
 
     /// Opens a terminal set up for one account: its folder, and its browser for any link.
-    private static func run(_ command: String, _ a: Account, folder: String = "", stay: Bool = false) {
-        var lines = ["#!/bin/zsh -li"]
+    @discardableResult private static func run(_ command: String, _ a: Account, folder: String = "", stay: Bool = false) -> Bool {
+        var lines = ["#!/bin/zsh -li", "rm -f -- \"$0\""]
         for (k, v) in a.environment { lines.append("export \(k)=\(quoted(v))") }
         if let shim = shim(a) { lines += ["export BROWSER=\(quoted(shim + "/open"))", "export PATH=\(quoted(shim)):$PATH"] }
         if !folder.isEmpty { lines.append("cd -- \(quoted(folder)) || exit") }
         lines.append(stay ? command : "exec " + command)
-        let file = Paths.root.appendingPathComponent("chat.command")
-        guard (try? (lines.joined(separator: "\n") + "\n").write(to: file, atomically: true, encoding: .utf8)) != nil else { return }
+        let file = Paths.root.appendingPathComponent("chat-\(UUID().uuidString).command")
+        guard (try? (lines.joined(separator: "\n") + "\n").write(to: file, atomically: true, encoding: .utf8)) != nil else { return false }
         try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: file.path)
-        NSWorkspace.shared.open(file)
+        return NSWorkspace.shared.open(file)
     }
 
     /// Tools open links with the "open" command. This one sends web links to the account's

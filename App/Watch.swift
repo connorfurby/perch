@@ -37,7 +37,7 @@ actor Watch {
     private var logs: [String: String] = [:]
     private var notes: [String: Note] = [:]
     private var heads: [String: (cwd: String, title: String, id: String)] = [:]
-    private var looked: Set<String> = []
+    private var looked: [String: Date] = [:]
 
     /// Files that just changed.
     func touch(_ paths: [String], _ accounts: [Account]) {
@@ -56,7 +56,9 @@ actor Watch {
     }
 
     func look(_ accounts: [Account], _ now: Date = Date()) -> [Seen] {
-        for a in accounts where looked.insert(a.id).inserted {
+        // FSEvents may coalesce writes or miss a newly created sessions directory.
+        for a in accounts where now.timeIntervalSince(looked[a.folder] ?? .distantPast) >= (a.agent == .codex ? 45 : 600) {
+            looked[a.folder] = now
             for (u, _) in Logs.recent(a.file(a.agent == .claude ? "projects" : "sessions"), 12).prefix(40) where Watch.chat(u.path, a.agent) { logs[u.path] = a.id }
         }
         var out: [Seen] = [], sure = Set<String>()
@@ -88,9 +90,9 @@ actor Watch {
             guard !h.id.isEmpty, !sure.contains(h.id), h.cwd != Paths.root.path else { continue }
             if open[a.agent] == nil { open[a.agent] = Processes.running(a.command) }
             var s = Seen(id: h.id, agent: a.agent, account: a.id, phase: .recent, at: at, cwd: h.cwd, title: h.title, transcript: path)
-            if open[a.agent] == true {
+            if open[a.agent] == true || (a.agent == .codex && age < 900) {
                 if t.busy == true, age < 900 { s.phase = .working; s.activity = t.activity }
-                if t.busy == false, age < 3600 { s.phase = .done; s.detail = t.said }
+                if t.busy == false, age < 3600 { s.phase = t.failed ? .failed : .done; s.detail = t.said }
             }
             out.append(s)
         }
@@ -101,8 +103,13 @@ actor Watch {
     private func tail(_ path: String, _ agent: Agent) -> (Date, Live.Tail)? {
         guard let at = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date else { return nil }
         if let n = notes[path], n.at == at { return (at, n.tail) }
-        let lines = Live.lines(Logs.tail(URL(fileURLWithPath: path), 200_000))
-        let t = agent == .claude ? Live.claudeTail(lines) : agent == .codex ? Live.codexTail(lines) : Live.grokTail(lines)
+        let url = URL(fileURLWithPath: path)
+        let t: Live.Tail
+        if agent == .codex { t = Logs.codexState(url, previous: notes[path]?.tail) }
+        else {
+            let lines = Live.lines(Logs.tail(url, 200_000))
+            t = agent == .claude ? Live.claudeTail(lines) : Live.grokTail(lines)
+        }
         notes[path] = Note(at: at, tail: t)
         return (at, t)
     }

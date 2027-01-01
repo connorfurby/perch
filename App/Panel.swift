@@ -16,6 +16,7 @@ struct Compose: Equatable {
 struct Panel: View {
     @ObservedObject var model: Model
     var room: CGFloat = 2000
+    @AppStorage("streamer") var streamer = false
     @State var tab = Tab.now
     @State var composing: Compose?
     @State var settings = false
@@ -29,15 +30,17 @@ struct Panel: View {
             GlassGroup {
                 VStack(spacing: 10) {
                     header
-                    if let t = model.trouble { Notice(text: t) { model.trouble = nil } }
-                    if settings { Settings(model: model, open: $open, close: close) } else {
-                        if composing != nil { Composer(model: model, compose: $composing, close: close) }
-                        tabs
-                        switch tab {
-                        case .now: main
-                        case .usage: limits
-                        case .projects: Projects(model: model, close: close) { composing = Compose(project: $0) }
-                        case .today: Today(model: model)
+                    if streamer { Hint("Streamer mode · Open Mission Control to change visibility.") } else {
+                        if let t = model.trouble { Notice(text: t) { model.trouble = nil } }
+                        if settings { Settings(model: model, open: $open, close: close) } else {
+                            if composing != nil { Composer(model: model, compose: $composing, close: close) }
+                            tabs
+                            switch tab {
+                            case .now: main
+                            case .usage: limits
+                            case .projects: Projects(model: model, close: close) { composing = Compose(project: $0) }
+                            case .today: Today(model: model)
+                            }
                         }
                     }
                 }
@@ -64,16 +67,21 @@ struct Panel: View {
             .padding(.horizontal, 16).frame(height: 38)
             .glass(19)
             Spacer()
-            if !settings {
+            Button { model.mission.show(); close() } label: { RoundIcon("square.grid.2x2.fill") }
+                .buttonStyle(.plain).glass(19, press: true).help("Mission Control  ⌘K")
+                .keyboardShortcut("k")
+            if !settings && !streamer {
                 Button { composing = composing == nil ? Compose() : nil } label: { RoundIcon(composing == nil ? "plus" : "minus") }
                     .buttonStyle(.plain)
                     .glass(19, press: true)
                     .help("New chat").accessibilityLabel("New chat")
             }
+            if !streamer {
             Button { settings.toggle() } label: { RoundIcon(settings ? "xmark" : "gearshape.fill") }
                 .buttonStyle(.plain)
                 .glass(19, press: true)
                 .help(settings ? "Close settings" : "Settings").accessibilityLabel(settings ? "Close settings" : "Settings")
+            }
         }
     }
 
@@ -174,7 +182,7 @@ struct Row: View {
         VStack(alignment: .leading, spacing: 0) {
         Button { model.open(s.id); close() } label: {
             HStack(alignment: needs ? .top : .center, spacing: 10) {
-                Badge(agent: s.agent, size: 28).opacity(quiet ? 0.55 : 1)
+                Identity(model: model, session: s).scaleEffect(0.8).frame(width: 28, height: 28).opacity(quiet ? 0.55 : 1)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(s.heading).fontWeight(needs ? .semibold : .medium).lineLimit(1).opacity(quiet ? 0.7 : 1)
                     HStack(spacing: 4) {
@@ -204,8 +212,15 @@ struct Row: View {
         .buttonStyle(.plain)
         .onHover { over = $0 }
         ForEach(asks) { a in Request(ask: a, model: model).padding(.leading, 48).padding(.trailing, 10).padding(.bottom, 8) }
+        if let warning = model.warnings[s.id] {
+            Label(warning, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange).font(.caption)
+            HStack {
+                Button("Ask for help…") { model.mission.show(.relay, folder: s.cwd, session: s); close() }
+                Button("Ignore") { model.ignored.insert(s.id); model.warnings[s.id] = nil }
+            }.controlSize(.small)
+        }
         // Out of room here, so offer the account with the most left.
-        if s.hitLimit, !s.isCloud, let a = model.best(besides: s.account) {
+        if s.hitLimit, !s.isCloud, let a = model.byRoom.first(where: { $0.id != s.account && model.rule(s.cwd).permits($0.id) && model.room($0.id) > 5 }) {
             Button("Continue in \(a.name)") { model.handOff(s, to: a); close() }
                 .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.small)
                 .padding(.leading, 48).padding(.bottom, 8)
@@ -213,8 +228,11 @@ struct Row: View {
         }
         .contextMenu {
             Button(quiet ? "Resume Chat" : "Open Chat") { model.open(s.id); close() }
+            if !s.isCloud, !s.cwd.isEmpty {
+                Button("Review Changes…") { model.mission.show(.changes, folder: s.cwd, session: s); close() }
+            }
             if !s.isCloud { Menu("Continue With") {
-                ForEach(model.byRoom.filter { $0.id != s.account }) { a in Button(model.menuName(a)) { model.handOff(s, to: a); close() } }
+                ForEach(model.eligible(s.cwd).filter { $0.id != s.account }) { a in Button(model.menuName(a)) { model.handOff(s, to: a); close() } }
             } }
             if !s.cwd.isEmpty, !s.isCloud { Button("Show Folder") { NSWorkspace.shared.open(URL(fileURLWithPath: s.cwd)) } }
             if !quiet { Button(needs ? "Already Handled" : "Hide") { model.dismiss(s) } }
@@ -223,7 +241,7 @@ struct Row: View {
 }
 
 /// Everything an agent wants to do, and the two buttons.
-private struct Request: View {
+struct Request: View {
     var ask: Ask
     var model: Model
 

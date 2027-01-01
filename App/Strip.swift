@@ -6,6 +6,7 @@ import SwiftUI
 @MainActor
 final class Strip: NSPanel {
     private let model: Model
+    private var layout = ""
     private var down: NSEvent?
     private var corner: NSPoint?
     private let prefs = UserDefaults.standard
@@ -28,7 +29,9 @@ final class Strip: NSPanel {
 
     /// On screen only while there is something to show.
     func update(hide: Bool) {
-        let busy = !model.status.needsYou.isEmpty || !model.status.list(.working).isEmpty
+        let next = "\(prefs.bool(forKey: "island"))-\(prefs.string(forKey: "display") ?? "")"
+        if next != layout { layout = next; orderOut(nil); contentView = nil }
+        let busy = prefs.bool(forKey: "island") || model.completion != nil || !model.status.needsYou.isEmpty || !model.status.list(.working).isEmpty
         if hide || !busy || !model.strip {
             if isVisible { orderOut(nil); contentView = nil }
         } else if !isVisible {
@@ -45,6 +48,14 @@ final class Strip: NSPanel {
 
     private func fit(_ height: CGFloat) {
         guard height > 1, let main = NSScreen.screens.first else { return }
+        if prefs.bool(forKey: "island") {
+            let screens = NSScreen.screens
+            let i = Int(prefs.string(forKey: "display") ?? "") ?? -1
+            let screen = screens.indices.contains(i) ? screens[i] : main
+            let width: CGFloat = height < 75 ? 192 : Strip.width
+            setFrame(NSRect(x: screen.frame.midX - width / 2, y: screen.visibleFrame.maxY - height, width: width, height: height), display: true)
+            return
+        }
         let home = NSPoint(x: main.visibleFrame.maxX - 2, y: main.visibleFrame.maxY - 2)
         var c = corner ?? home
         // The screen it was on may be gone.
@@ -55,7 +66,7 @@ final class Strip: NSPanel {
     /// A press that moves drags the card. A press that doesn't is a click on what is under it.
     override func sendEvent(_ e: NSEvent) {
         if e.type == .leftMouseDown { down = e }
-        if e.type == .leftMouseDragged, let d = down, hypot(e.locationInWindow.x - d.locationInWindow.x, e.locationInWindow.y - d.locationInWindow.y) > 4 {
+        if !prefs.bool(forKey: "island"), e.type == .leftMouseDragged, let d = down, hypot(e.locationInWindow.x - d.locationInWindow.x, e.locationInWindow.y - d.locationInWindow.y) > 4 {
             down = nil
             performDrag(with: d)
             corner = NSPoint(x: frame.maxX, y: frame.maxY)
@@ -70,34 +81,63 @@ struct StripView: View {
     @ObservedObject var model: Model
     var resize: (CGFloat) -> Void = { _ in }
 
+    @AppStorage("island") var island = false
+    @AppStorage("streamer") var privacy = false
+    @State private var hovered = false
+    @Environment(\.accessibilityReduceMotion) var reduce
     var body: some View {
         let list = model.status.needsYou + model.status.list(.working), calm = model.status.needsYou.isEmpty
-        VStack(alignment: .leading, spacing: 2) {
-            ForEach(list.prefix(4)) { s in
-                Button { model.open(s.id) } label: {
-                    HStack(spacing: 9) {
-                        Badge(agent: s.agent, size: 22)
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(s.heading).font(.system(size: 12, weight: .medium)).lineLimit(1)
-                            Text(s.phase.needsYou ? s.phase.label : s.activity ?? s.place)
-                                .font(.system(size: 11)).lineLimit(1)
-                                .foregroundStyle(s.phase.needsYou ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+        let compact = privacy || (island && !hovered && model.asks.isEmpty)
+        VStack(spacing: 0) {
+            if compact {
+                Button { model.mission.show() } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: model.completion != nil ? "checkmark.circle.fill" : list.isEmpty ? "bird.fill" : "waveform")
+                            .symbolEffect(.pulse, isActive: !reduce && !list.isEmpty)
+                            .foregroundStyle(calm ? Color.mint : Color.orange)
+                        Text(model.completion != nil ? "Task complete" : list.isEmpty ? "All quiet  ·  zzz" : model.status.summary)
+                            .font(.system(size: 12, weight: .semibold))
+                        if !calm { Text("\(model.status.list(.working).count) live").font(.caption) }
+                    }.foregroundStyle(.white).frame(width: 184, height: 33).background(.black, in: Capsule())
+                }.buttonStyle(.plain)
+            } else {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(list.prefix(4)) { s in
+                        Button { model.open(s.id) } label: {
+                            HStack(spacing: 9) {
+                                Identity(model: model, session: s)
+                                VStack(alignment: .leading, spacing: 0) {
+                                    Text(s.heading).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                                    Text(s.phase.needsYou ? s.phase.label : s.activity ?? s.place)
+                                        .font(.system(size: 11)).lineLimit(1)
+                                        .foregroundStyle(s.phase.needsYou ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                                }
+                                Spacer(minLength: 4)
+                                Text(s.since, style: .timer).font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary)
+                                    .multilineTextAlignment(.trailing).frame(width: 48, alignment: .trailing)
+                            }
+                            .padding(.horizontal, 8).padding(.vertical, 5).contentShape(Rectangle())
                         }
-                        Spacer(minLength: 4)
-                        Text(s.since, style: .timer).font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary)
-                            .multilineTextAlignment(.trailing).frame(width: 48, alignment: .trailing)
+                        .buttonStyle(.plain)
                     }
-                    .padding(.horizontal, 8).padding(.vertical, 5).contentShape(Rectangle())
+                    if let ask = model.asks.first, let source = list.first(where: { $0.id == ask.session }) {
+                        Divider()
+                        Text(source.agent.tool + " · " + source.heading).font(.caption.bold()).lineLimit(2).padding(.horizontal, 8)
+                        Request(ask: ask, model: model).padding(8)
+                    }
+                    if list.isEmpty { Button("Open Mission Control") { model.mission.show() }.padding() }
+                    if list.count > 4 { Text("and \(list.count - 4) more").font(.system(size: 11)).foregroundStyle(.secondary).padding(.leading, 39).padding(.bottom, 4) }
                 }
-                .buttonStyle(.plain)
+                .padding(5)
+                .frame(width: 280)
+                .glass(20, tint: calm ? nil : .orange.opacity(0.2))
             }
-            if list.count > 4 { Text("and \(list.count - 4) more").font(.system(size: 11)).foregroundStyle(.secondary).padding(.leading, 39).padding(.bottom, 4) }
         }
-        .padding(5)
-        .frame(width: 280)
-        .glass(20, tint: calm ? nil : .orange.opacity(0.2))
+        .padding(island ? 3 : 10)
+        .contentShape(Rectangle())
+        .onHover { hovered = $0 }
+        .animation(reduce ? nil : .spring(duration: 0.27), value: compact)
         .contextMenu { Button("Turn Off the Floating Card") { model.strip = false } }
-        .padding(12)
         .fixedSize()
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { resize($0) }
     }

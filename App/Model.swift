@@ -5,6 +5,17 @@ import WidgetKit
 
 @MainActor
 final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate {
+    @Published var flight = FlightBook.load() {
+        didSet { do { try flight.save() } catch { trouble = error.localizedDescription } }
+    }
+    @Published var warnings = [String:String]()
+    @Published var baselines = [String:String]()
+    @Published var completion: Session?
+    var ignored = Set<String>()
+    var checking = false
+    var nextCheck = Date.distantPast
+    lazy var mission = MissionWindow(model: self)
+    var privateMode: Bool { UserDefaults.standard.bool(forKey: "streamer") }
     @Published private(set) var status = Status()
     @Published private(set) var accounts: [Account] = []
     @Published private(set) var connected: Set<String> = []
@@ -161,7 +172,12 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
         // Never from a locked screen.
         let yes = UNNotificationAction(identifier: "allow", title: "Approve", options: [.authenticationRequired])
         let no = UNNotificationAction(identifier: "deny", title: "Deny", options: [.authenticationRequired])
-        center.setNotificationCategories([UNNotificationCategory(identifier: "ask", actions: [yes, no], intentIdentifiers: [])])
+        let relay = UNNotificationAction(identifier: "relay", title: "Review Handoff", options: [.authenticationRequired, .foreground])
+        let wait = UNNotificationAction(identifier: "wait", title: "Wait for Reset", options: [])
+        center.setNotificationCategories([
+            UNNotificationCategory(identifier: "ask", actions: [yes, no], intentIdentifiers: []),
+            UNNotificationCategory(identifier: "limit", actions: [relay, wait], intentIdentifiers: [])
+        ])
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] n in
             let app = (n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier
             MainActor.assumeIsolated { self?.stepAside(app) }
@@ -389,6 +405,7 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
         count()
         publish()
         stayAwake()
+        monitor()
         watchLimits()
         fetch(every: board.sessions.values.contains { $0.phase == .working } ? 300 : 900)
     }
@@ -455,6 +472,7 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
         status = next
         lastFile = next.encoded()
         try? lastFile.write(to: Paths.status, options: .atomic)
+        transitions(old)
         changed()
         announce(from: old)
         if urgent { lastWidget = .distantPast; lastPhone = .distantPast }
@@ -480,10 +498,10 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
 
     private func askToNotify() { UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in } }
 
-    private func tell(_ id: String, _ title: String, _ body: String) {
+    func tell(_ id: String, _ title: String, _ body: String) {
         let c = UNMutableNotificationContent()
-        c.title = title
-        c.body = body
+        c.title = privateMode ? "Perch" : title
+        c.body = privateMode ? "Open Perch for details." : body
         c.sound = .default
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: c, trigger: nil))
     }
@@ -526,13 +544,15 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
                 guard let now = board.sessions[s.id], now.phase == s.phase, now.since == s.since else { return }
                 let c = UNMutableNotificationContent()
                 c.title = "\(s.label.isEmpty ? s.agent.tool : "\(s.agent.tool), \(s.label)"): \(s.phase.label.lowercased())"
-                c.subtitle = s.heading
-                c.body = s.detail
+                if privateMode { c.title = "Perch · " + s.phase.label }
+                if s.hitLimit && !s.isCloud && flight.relayed[s.id] != s.since { c.categoryIdentifier = "limit" }
+                c.subtitle = privateMode ? "" : s.heading
+                c.body = privateMode ? "Open Perch to view the details." : s.detail
                 c.sound = .default
                 c.threadIdentifier = s.id
                 // Only when the whole request fits, and only one is waiting.
                 let mine = asks.filter { $0.session == s.id }
-                if s.phase == .approval, mine.count == 1, mine[0].brief {
+                if !privateMode, s.phase == .approval, mine.count == 1, mine[0].brief {
                     c.body = mine[0].text
                     c.categoryIdentifier = "ask"
                     c.userInfo = ["ask": mine[0].id]
@@ -548,7 +568,10 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
         let ask = r.notification.request.content.userInfo["ask"] as? String
         await MainActor.run {
             if act == "allow" || act == "deny" { if let ask { self.decide(ask, act == "allow") } }
-            else if act == UNNotificationDefaultActionIdentifier { self.open(id) }
+            else if act == "relay", let s = self.status.sessions.first(where: { $0.id == id && $0.hitLimit }) {
+                let a = self.byRoom.first { $0.id != s.account && self.rule(s.cwd).permits($0.id) }
+                self.mission.show(.relay, folder: s.cwd, session: s, account: a?.id ?? "")
+            } else if act == UNNotificationDefaultActionIdentifier { self.open(id) }
         }
     }
 
@@ -603,11 +626,7 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
 
     /// Starts a new chat on another account, in the same folder, already told where this one was.
     func handOff(_ s: Session, to a: Account) {
-        Task.detached {
-            let story = Logs.story(s.transcript, s.agent)
-            let brief = Live.brief(s, asked: story.asked, said: story.said)
-            await MainActor.run { Opener.start(a, folder: s.cwd, prompt: brief) }
-        }
+        mission.show(.relay, folder: s.cwd, session: s, account: a.id)
     }
 
     /// What Perch can and can't see, to paste to whoever is fixing it. No names, addresses,

@@ -17,7 +17,7 @@ enum Processes {
     static func running(_ name: String) -> Bool {
         var pids = [Int32](repeating: 0, count: 8192)
         let n = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<Int32>.size))
-        return pids.prefix(Int(max(0, min(n, 8192)))).contains { $0 > 0 && info($0)?.name.hasPrefix(name) == true }
+        return pids.prefix(Int(max(0, min(n, 8192)))).contains { $0 > 0 && info($0)?.name.lowercased().hasPrefix(name.lowercased()) == true }
     }
 
     /// Programs this one has started since a moment, leaving out the one that keeps the Mac awake.
