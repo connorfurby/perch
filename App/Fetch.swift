@@ -38,7 +38,7 @@ enum Fetch {
         var r = URLRequest(url: URL(string: url)!)
         r.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         r.setValue("application/json", forHTTPHeaderField: "Accept")
-        r.setValue("Perch/1.0", forHTTPHeaderField: "User-Agent")
+        r.setValue("AgentsAbove/1.0", forHTTPHeaderField: "User-Agent")
         headers.forEach { r.setValue($1, forHTTPHeaderField: $0) }
         guard let (data, response) = try? await web.data(for: r), let http = response as? HTTPURLResponse else { throw Failure(note: "Offline") }
         switch http.statusCode {
@@ -79,7 +79,7 @@ enum Fetch {
         r.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         r.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
         r.setValue("application/json", forHTTPHeaderField: "Accept")
-        r.setValue("Perch/1.0", forHTTPHeaderField: "User-Agent")
+        r.setValue("AgentsAbove/1.0", forHTTPHeaderField: "User-Agent")
         guard let (data, response) = try? await web.data(for: r), let code = (response as? HTTPURLResponse)?.statusCode else { note(a.id, "offline"); return nil }
         guard code == 200, let j = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
             if code == 401 { keys[a.id] = nil }

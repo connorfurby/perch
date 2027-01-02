@@ -38,7 +38,7 @@ func at(_ s: Double) -> Date { Date(timeIntervalSince1970: 1_800_000_000 + s) }
 let reg = Live.claude(obj(#"{"pid":77,"sessionId":"r","cwd":"/x/site","status":"busy","statusUpdatedAt":1800000000000}"#), account: "claude-2")!
 check(reg.phase == .working && reg.pid == 77 && reg.at == at(0), "Claude Code's live file")
 check(Live.claude(obj(#"{"pid":7,"sessionId":"r","status":"waiting","waitingFor":"permission prompt"}"#), account: "c")?.phase == .approval, "and when it waits")
-b = Board(); b.observe(reg); check(b.sessions["r"]?.phase == .working && b.sessions["r"]?.account == "claude-2", "a chat Perch never heard from shows up working")
+b = Board(); b.observe(reg); check(b.sessions["r"]?.phase == .working && b.sessions["r"]?.account == "claude-2", "a chat AgentsAbove never heard from shows up working")
 func seen(_ p: Phase, _ t: Double, _ d: String = "", sure: Bool = true) -> Seen { Seen(id: "r", agent: .claude, account: "c", phase: p, at: at(t), detail: d, sure: sure) }
 func hook(_ n: String, _ t: Double, _ m: [String: Any] = [:]) { b.apply(Event(json: ["hook_event_name": n, "session_id": "r"].merging(m) { $1 }, from: "claude")!, at: at(t)) }
 hook("PermissionRequest", 5, ["tool_name": "Write", "tool_input": ["file_path": "/a/b.txt"]])
@@ -67,7 +67,7 @@ b.observe(Seen(id: "c", agent: .codex, account: "codex", phase: .working, at: at
 b.observe(Seen(id: "c", agent: .codex, account: "codex", phase: .working, at: at(11))); check(b.sessions["c"]?.phase == .done, "a log finishing its last lines isn't new work")
 
 // Projects
-let ground = FileManager.default.temporaryDirectory.appendingPathComponent("perch-git-\(getpid())").resolvingSymlinksInPath()
+let ground = FileManager.default.temporaryDirectory.appendingPathComponent("agentsabove-git-\(getpid())").resolvingSymlinksInPath()
 func put(_ p: String, _ t: String) { let u = ground.appendingPathComponent(p); try! FileManager.default.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true); try! t.write(to: u, atomically: true, encoding: .utf8) }
 put("one/.git/HEAD", "ref: refs/heads/main\n"); put("one/.git/config", "[core]\n[remote \"origin\"]\n\turl = git@github.com:Me/Site.git\n"); put("one/src/a", "")
 put("two/.git/HEAD", "ref: refs/heads/feature/x\n"); put("two/.git/config", "[remote \"origin\"]\n\turl = https://token@github.com/me/site\n")
@@ -133,7 +133,7 @@ check(Limits.claude([:]).isEmpty && Limits.codex([:]).isEmpty && Limits.grok([:]
 check(Limit(name: "a", used: 90, resets: Date(timeIntervalSinceNow: -5)).now() == 0, "a window that has reset is empty")
 
 // Settings files
-let home = FileManager.default.temporaryDirectory.appendingPathComponent("perch-test-\(getpid())")
+let home = FileManager.default.temporaryDirectory.appendingPathComponent("agentsabove-test-\(getpid())")
 let me = Account.main(.claude, home: home)
 let file = home.appendingPathComponent(".claude/settings.json")
 try! FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -174,7 +174,7 @@ check(browsers[1].arguments("https://claude.ai") == ["-n", "-a", "/Applications/
 try? FileManager.default.removeItem(at: home)
 
 // The hook itself, run the way an agent runs it
-let dir = FileManager.default.temporaryDirectory.appendingPathComponent("perch hook \(getpid())")
+let dir = FileManager.default.temporaryDirectory.appendingPathComponent("agentsabove hook \(getpid())")
 try! FileManager.default.createDirectory(at: dir.appendingPathComponent("events"), withIntermediateDirectories: true)
 try! Hooks.script.write(to: dir.appendingPathComponent("hook.sh"), atomically: true, encoding: .utf8)
 func runHook(_ more: [String] = [], _ meanwhile: () -> Void = {}) -> (String, Int32) {
@@ -189,9 +189,9 @@ func runHook(_ more: [String] = [], _ meanwhile: () -> Void = {}) -> (String, In
     return (out, p.terminationStatus)
 }
 func notes() -> [URL] { try! FileManager.default.contentsOfDirectory(at: dir.appendingPathComponent("events"), includingPropertiesForKeys: nil) }
-var r = runHook(); check(r.0 == "" && r.1 == 0 && notes().isEmpty, "with Perch closed the hook does nothing")
+var r = runHook(); check(r.0 == "" && r.1 == 0 && notes().isEmpty, "with AgentsAbove closed the hook does nothing")
 try! "\(getpid())\n".write(to: dir.appendingPathComponent("pid"), atomically: true, encoding: .utf8)
-r = runHook(); check(r.0 == "" && r.1 == 0 && notes().count == 1, "with Perch open it leaves one note and prints nothing")
+r = runHook(); check(r.0 == "" && r.1 == 0 && notes().count == 1, "with AgentsAbove open it leaves one note and prints nothing")
 let note = notes().first.flatMap { Event(file: try! Data(contentsOf: $0), from: $0.pathExtension) }
 check(note?.session == "h" && note?.account == "claude-2", "which the app can read, account and all")
 let answers = dir.appendingPathComponent("answers")
@@ -209,7 +209,7 @@ func asked(_ say: Ask.Answer?) -> String {
 check(asked(.allow).contains(#""behavior":"allow""#), "Approve reaches the agent")
 check(asked(.deny).contains(#""behavior":"deny""#), "so does Deny")
 check(asked(.pass) == "", "leaving it to the agent says nothing")
-check(asked(nil) == "", "and if Perch doesn't reply, the agent asks by itself")
+check(asked(nil) == "", "and if AgentsAbove doesn't reply, the agent asks by itself")
 check(try! FileManager.default.contentsOfDirectory(atPath: answers.path).isEmpty, "no answers are left lying around")
 try? FileManager.default.removeItem(at: dir)
 
@@ -289,7 +289,7 @@ func sameFile(_ first: String, _ second: String) -> Bool {
     var a = stat(), b = stat()
     return stat(first, &a) == 0 && stat(second, &b) == 0 && a.st_dev == b.st_dev && a.st_ino == b.st_ino
 }
-let folder = fm.temporaryDirectory.appendingPathComponent("perch test " + UUID().uuidString).resolvingSymlinksInPath()
+let folder = fm.temporaryDirectory.appendingPathComponent("agentsabove test " + UUID().uuidString).resolvingSymlinksInPath()
 do {
     try fm.createDirectory(at: folder, withIntermediateDirectories: true)
     defer { try? fm.removeItem(at: folder) }

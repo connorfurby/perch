@@ -135,7 +135,7 @@ struct Workspace: View {
     var rules: some View {
         Group {
             Surface(title: "Shared project instructions", icon: "text.alignleft") {
-                Text("Added to Perch launches and handoffs for this workspace. Stored locally.").foregroundStyle(.secondary)
+                Text("Added to AgentsAbove launches and handoffs for this workspace. Stored locally.").foregroundStyle(.secondary)
                 TextField("Conventions, test commands, constraints…", text: rule.memory, axis: .vertical).lineLimit(3...10)
             }
             Surface(title: "Account access", icon: "lock.shield") {

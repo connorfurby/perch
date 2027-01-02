@@ -1,6 +1,6 @@
 import Foundation
 
-/// Reads the logs Claude Code and Codex keep, for chats from before Perch was connected.
+/// Reads the logs Claude Code and Codex keep, for chats from before AgentsAbove was connected.
 enum Logs {
     static func recent(_ root: URL, _ hours: Double) -> [(URL, Date)] {
         guard let all = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.contentModificationDateKey], options: [.skipsHiddenFiles]) else { return [] }

@@ -122,7 +122,7 @@ final class Floating: NSPanel {
         if let watch { NSEvent.removeMonitor(watch) }
         watch = nil
         orderOut(nil)
-        // Nothing is drawn while Perch is closed.
+        // Nothing is drawn while AgentsAbove is closed.
         contentView = nil
         closed()
     }

@@ -132,7 +132,7 @@ struct Today: View {
     var body: some View {
         let d = model.book.days[Book.day(Date())] ?? Day()
         let week = (0..<7).reduce(0.0) { $0 + (model.book.days[Book.day(Date().addingTimeInterval(Double(-$1) * 86400))]?.total ?? 0) }
-        if week < 1 { Hint("This counts from now on, while Perch is open. Once an agent has worked for a minute, you'll see how long, when, and on what.") }
+        if week < 1 { Hint("This counts from now on, while AgentsAbove is open. Once an agent has worked for a minute, you'll see how long, when, and on what.") }
         else {
             VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {

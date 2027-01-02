@@ -92,7 +92,7 @@ struct Day: Codable, Equatable {
     var total: Double { hours.reduce(0, +) }
 }
 
-/// What Perch remembers: your projects, and how much your agents worked each day.
+/// What AgentsAbove remembers: your projects, and how much your agents worked each day.
 struct Book: Codable, Equatable {
     var projects: [String: Project] = [:]
     var days: [String: Day] = [:]

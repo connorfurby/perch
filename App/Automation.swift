@@ -255,7 +255,7 @@ enum Automation {
         } else {
             cmd = readOnly ? #"exec claude -p --permission-mode plan "$1""# : #"exec claude -p "$1""#
         }
-        let output = try Runner.run("/bin/zsh", ["-lic", cmd, "perch", " " + prompt], in: path, environment: a.environment, timeout: 1200)
+        let output = try Runner.run("/bin/zsh", ["-lic", cmd, "agentsabove", " " + prompt], in: path, environment: a.environment, timeout: 1200)
         return String(try output.require().suffix(12000))
     }
 }

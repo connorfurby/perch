@@ -39,7 +39,7 @@ struct WidgetBody: View {
                     }
                 }
             } else {
-                Text("Open Perch to get started").font(.system(size: 13)).foregroundStyle(.secondary)
+                Text("Open AgentsAbove to get started").font(.system(size: 13)).foregroundStyle(.secondary)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -76,7 +76,7 @@ struct WidgetBody: View {
         VStack(alignment: .leading, spacing: 9) {
             headline(s)
             ForEach((s.needsYou + s.list(.working) + s.list(.done)).prefix(most)) { x in
-                Link(destination: URL(string: "perch://session/\(x.id)") ?? URL(string: "perch://open")!) {
+                Link(destination: URL(string: "agentsabove://session/\(x.id)") ?? URL(string: "agentsabove://open")!) {
                     HStack(spacing: 8) {
                         Badge(agent: x.agent, size: 22)
                         VStack(alignment: .leading, spacing: 0) {

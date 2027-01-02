@@ -1,6 +1,6 @@
 import Foundation
 
-/// What a tool's own files say about a chat right now. Hooks tell Perch the moment something
+/// What a tool's own files say about a chat right now. Hooks tell AgentsAbove the moment something
 /// happens; this fills in chats that were already open, and everything no hook covers.
 struct Seen: Equatable {
     var id: String

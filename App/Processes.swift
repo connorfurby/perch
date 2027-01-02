@@ -74,7 +74,7 @@ enum Processes {
     }
 
     /// Runs one of the tools the way your terminal would find it, as one account, without
-    /// Perch's own hook noticing.
+    /// AgentsAbove's own hook noticing.
     static func tool(_ command: String, _ a: Account, seconds: Double) async -> Data? {
         await run("/bin/zsh", ["-lic", "export PERCH_QUIET=1; exec env \(a.prefix)\(command)"], cwd: Paths.root.path, seconds: seconds)
     }

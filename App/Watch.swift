@@ -165,7 +165,7 @@ actor Watch {
 }
 
 /// Remembers which project each folder is in. Apart from Watch, because macOS may stop to ask
-/// you before it lets Perch look inside Documents or the Desktop.
+/// you before it lets AgentsAbove look inside Documents or the Desktop.
 actor Atlas {
     private var known: [String: (Place, Date)] = [:]
     func find(_ folders: Set<String>) -> [String: Place] {

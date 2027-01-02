@@ -2,7 +2,7 @@
 // These must be at the very top of the file. Do not edit.
 // icon-color: deep-blue; icon-glyph: magic;
 
-// Perch on your phone. The Mac app puts this file and perch.json in iCloud; this draws them.
+// AgentsAbove on your phone. The Mac app puts this file and perch.json in iCloud; this draws them.
 const TINT = { claude: "#D97857", codex: "#1AA885", grok: "#8E8E93" };
 const ORANGE = new Color("#FF9500");
 const MAIN = Color.dynamic(new Color("#111318"), new Color("#F5F5F7"));
@@ -102,8 +102,8 @@ function build(d, family) {
   const lock = family.startsWith("accessory");
   if (!lock) w.backgroundColor = Color.dynamic(new Color("#FFFFFF"), new Color("#1C1D22"));
   if (!d) {
-    text(w, "Perch", 14, lock ? null : MAIN, "bold");
-    text(w, "Turn on the iPhone in Perch on your Mac", 11, lock ? null : SOFT).lineLimit = 3;
+    text(w, "AgentsAbove", 14, lock ? null : MAIN, "bold");
+    text(w, "Turn on the iPhone in AgentsAbove on your Mac", 11, lock ? null : SOFT).lineLimit = 3;
     return w;
   }
   const waiting = d.sessions.some((s) => NEEDS.includes(s.phase));

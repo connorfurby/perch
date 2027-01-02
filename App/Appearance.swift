@@ -60,7 +60,7 @@ struct Appearance: View {
                 Toggle("Compact menu", isOn: $dense)
                 Toggle("Animated pixel agents", isOn: $pixels)
                 Toggle("Streamer mode", isOn: $privacy)
-                Text("Hides details in Perch windows and new notifications. Widgets, Terminal and previous notifications remain visible.")
+                Text("Hides details in AgentsAbove windows and new notifications. Widgets, Terminal and previous notifications remain visible.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Surface(title: "Agents", icon: "person.2") {

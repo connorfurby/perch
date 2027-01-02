@@ -22,7 +22,7 @@ enum Opener {
             default: app.activate()
             }
         } else if Processes.alive(s.pid) {
-            // Running where Perch can't see a window, such as tmux. Bring the terminal forward
+            // Running where AgentsAbove can't see a window, such as tmux. Bring the terminal forward
             // rather than start a second copy of a live chat.
             let terminals = ["com.mitchellh.ghostty", "com.googlecode.iterm2", "dev.warp.Warp-Stable", "net.kovidgoyal.kitty", "com.github.wez.wezterm", "com.apple.Terminal"]
             terminals.lazy.compactMap { NSRunningApplication.runningApplications(withBundleIdentifier: $0).first }.first?.activate()

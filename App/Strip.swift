@@ -114,7 +114,7 @@ struct StripView: View {
                                 Image(systemName: "bird.fill").foregroundStyle(.mint)
                                 Text(model.status.summary).fontWeight(.semibold)
                                 Spacer()
-                                Text("Open Perch").foregroundStyle(.secondary)
+                                Text("Open AgentsAbove").foregroundStyle(.secondary)
                                 Image(systemName: "chevron.right").font(.caption)
                             }.padding(.horizontal, 10).frame(height: 30).contentShape(Rectangle())
                         }.buttonStyle(.plain)
@@ -143,7 +143,7 @@ struct StripView: View {
                         Text(source.agent.tool + " · " + source.heading).font(.caption.bold()).lineLimit(2).padding(.horizontal, 8)
                         Request(ask: ask, model: model).padding(8)
                     }
-                    if list.isEmpty && !island { Button("Open Perch") { model.mission.show() }.padding() }
+                    if list.isEmpty && !island { Button("Open AgentsAbove") { model.mission.show() }.padding() }
                     if list.count > 4 { Text("and \(list.count - 4) more").font(.system(size: 11)).foregroundStyle(.secondary).padding(.leading, 39).padding(.bottom, 4) }
                 }
                 .padding(5)
@@ -185,7 +185,7 @@ private struct StripSurface: ViewModifier {
     }
 }
 
-/// Control, Option and P opens Perch from anywhere.
+/// Control, Option and P opens AgentsAbove from anywhere.
 @MainActor
 enum Shortcut {
     private static var act: () -> Void = {}

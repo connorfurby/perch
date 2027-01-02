@@ -27,8 +27,8 @@ final class Delegate: NSObject, NSApplicationDelegate {
         for (label, selector, key) in [("Undo","undo:","z"),("Cut","cut:","x"),("Copy","copy:","c"),("Paste","paste:","v"),("Select All","selectAll:","a")] {
             edit.addItem(withTitle: label, action: NSSelectorFromString(selector), keyEquivalent: key)
         }
-        let application = NSMenu(title: "Perch")
-        application.addItem(withTitle: "Quit Perch", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let application = NSMenu(title: "AgentsAbove")
+        application.addItem(withTitle: "Quit AgentsAbove", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let appItem = NSMenuItem(), editItem = NSMenuItem()
         menu.addItem(appItem); appItem.submenu = application
         menu.addItem(editItem); editItem.submenu = edit
@@ -47,9 +47,9 @@ final class Delegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ n: Notification) { if item != nil { model.saveBook(); model.letGoOfAll(); try? FileManager.default.removeItem(at: Paths.pid) } }
     func applicationShouldHandleReopen(_ a: NSApplication, hasVisibleWindows: Bool) -> Bool { show(); return false }
 
-    /// perch://session/<id> from the desktop widget. Only chats Perch already knows open.
+    /// agentsabove://session/<id> from the desktop widget. Only chats AgentsAbove already knows open.
     func application(_ a: NSApplication, open urls: [URL]) {
-        guard let u = urls.first, u.scheme == "perch" else { return }
+        guard let u = urls.first, u.scheme == "agentsabove" || u.scheme == "perch" else { return }
         if u.host == "mission" { model.mission.show() }
         else if u.host == "launch" {
             let path = URLComponents(url: u, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "folder" }?.value ?? ""
@@ -57,7 +57,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         } else if u.host == "session" { model.open(u.lastPathComponent) } else { show() }
     }
 
-    @objc func newPerchTask(_ pasteboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>) {
+    @objc func newAgentsAboveTask(_ pasteboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>) {
         guard let url = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])?.first as? URL else { return }
         model.mission.show(.launch, folder: url.hasDirectoryPath ? url.path : url.deletingLastPathComponent().path)
     }
@@ -88,12 +88,12 @@ final class Delegate: NSObject, NSApplicationDelegate {
         strip.update(hide: window.isVisible)
         b.image = Icon.menu(peak: s.peak, waiting: s.needsYou.count)
         if s.needsYou.isEmpty, let icon = UserDefaults.standard.string(forKey: "menuIcon"), !icon.isEmpty {
-            b.image = NSImage(systemSymbolName: icon, accessibilityDescription: "Perch")
+            b.image = NSImage(systemSymbolName: icon, accessibilityDescription: "AgentsAbove")
         }
         b.imagePosition = .imageLeading
         b.title = s.peak.map { " \(Int($0.rounded()))%" } ?? ""
         b.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
-        b.setAccessibilityLabel("Perch, \(s.needsYou.count) waiting, highest limit \(Int(s.peak ?? 0)) percent used")
+        b.setAccessibilityLabel("AgentsAbove, \(s.needsYou.count) waiting, highest limit \(Int(s.peak ?? 0)) percent used")
     }
 }
 

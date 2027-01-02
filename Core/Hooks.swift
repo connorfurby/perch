@@ -1,6 +1,6 @@
 import Foundation
 
-/// Adds Perch to each agent's own settings, and takes it out again. Everything else in the
+/// Adds AgentsAbove to each agent's own settings, and takes it out again. Everything else in the
 /// file stays, and the first change leaves a copy beside it.
 enum Hooks {
     static let files: [Agent: String] = [.claude: "settings.json", .codex: "hooks.json", .grok: "hooks/perch.json"]
@@ -55,10 +55,10 @@ enum Hooks {
         let data = try Data(contentsOf: url)
         if data.allSatisfy({ $0 == 32 || $0 == 10 || $0 == 13 || $0 == 9 }) { return [:] }
         guard let j = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
-            throw Trouble(errorDescription: "\(url.lastPathComponent) isn't valid JSON, so Perch left it alone.")
+            throw Trouble(errorDescription: "\(url.lastPathComponent) isn't valid JSON, so AgentsAbove left it alone.")
         }
         if let h = j["hooks"], !(h is [String: Any]) {
-            throw Trouble(errorDescription: "The hooks in \(url.lastPathComponent) aren't in a shape Perch knows, so it left them alone.")
+            throw Trouble(errorDescription: "The hooks in \(url.lastPathComponent) aren't in a shape AgentsAbove knows, so it left them alone.")
         }
         return j
     }
@@ -92,11 +92,11 @@ enum Hooks {
     }
 
     /// What the agents run. It leaves a note for the app and prints nothing, except when an agent
-    /// asks for approval: then it waits, and passes on the button you press. If Perch isn't
+    /// asks for approval: then it waits, and passes on the button you press. If AgentsAbove isn't
     /// running, stops, or doesn't reply, it says nothing and the agent asks you itself.
     static let script = """
     #!/bin/sh
-    # Perch: tells the menu bar app what an agent is doing, and passes on your answer
+    # AgentsAbove: tells the menu bar app what an agent is doing, and passes on your answer
     # when you press Approve or Deny there. Safe to delete.
     set -f
     umask 077
@@ -127,7 +127,7 @@ enum Hooks {
       [ -f "$a" ] && read -r said < "$a"
       case "$said" in
         allow) rm -f "$a"; echo '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}'; exit 0 ;;
-        deny) rm -f "$a"; echo '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"Denied from Perch"}}}'; exit 0 ;;
+        deny) rm -f "$a"; echo '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"Denied from AgentsAbove"}}}'; exit 0 ;;
         hold) ;;
         "") [ "$i" -ge 8 ] && exit 0 ;;
         *) break ;;

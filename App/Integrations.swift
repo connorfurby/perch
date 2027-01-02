@@ -88,7 +88,7 @@ struct Integrations: View {
                 }
             }
             Surface(title: "External launchers", icon: "terminal") {
-                Text("Opens installed tools in the selected folder. These tools do not report live progress or usage to Perch.")
+                Text("Opens installed tools in the selected folder. These tools do not report live progress or usage to AgentsAbove.")
                     .foregroundStyle(.secondary)
                 HStack {
                     ForEach(["Gemini", "Cursor", "OpenCode", "Copilot"], id: \.self) { name in
@@ -107,7 +107,7 @@ struct Integrations: View {
             }
             Surface(title: "Finder and Raycast", icon: "command") {
                 Text(
-                    "Select a folder in Finder and use Services → New Perch Task. Add the scripts in Integrations/Raycast to Raycast’s Script Commands directory."
+                    "Select a folder in Finder and use Services → New AgentsAbove Task. Add the scripts in Integrations/Raycast to Raycast’s Script Commands directory."
                 )
             }
         }.onChange(of: draft.folder) {

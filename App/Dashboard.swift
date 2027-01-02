@@ -28,7 +28,7 @@ struct Dashboard: View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 Button { model.mission.back() } label: {
-                    Label("Perch", systemImage: "chevron.left").fontWeight(.medium)
+                    Label("AgentsAbove", systemImage: "chevron.left").fontWeight(.medium)
                 }.buttonStyle(.plain).help("Back to live chats")
                 Divider().frame(height: 16)
                 Text(privacy ? "Streamer mode" : draft.page.rawValue).font(.headline).lineLimit(1)
@@ -211,7 +211,7 @@ struct Dashboard: View {
     }
     var queue: some View {
         Surface(title: "Scheduled tasks", icon: "clock") {
-            Text("Starts while Perch is running, when the account has capacity and the folder and account are idle.").foregroundStyle(
+            Text("Starts while AgentsAbove is running, when the account has capacity and the folder and account are idle.").foregroundStyle(
                 .secondary)
             ForEach(model.flight.queue) { item in
                 Divider()

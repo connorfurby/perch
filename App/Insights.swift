@@ -15,7 +15,7 @@ struct Insights: View {
         let chats = Set(week.flatMap { model.book.days[$0]?.chats ?? [] })
         let projects = Set(week.flatMap { model.book.days[$0]?.projects.keys.map { $0 } ?? [] })
         return
-            "Perch · Last 7 days\n\(worked(minutes(week))) of agent time across \(chats.count) chats and \(projects.count) projects.\nPrevious 7 days · \(worked(minutes(days.dropLast(7).suffix(7))))"
+            "AgentsAbove · Last 7 days\n\(worked(minutes(week))) of agent time across \(chats.count) chats and \(projects.count) projects.\nPrevious 7 days · \(worked(minutes(days.dropLast(7).suffix(7))))"
     }
     var usage: Usage? { model.status.usage.first { $0.account == account } ?? model.status.usage.first }
     var history: [Reading] {

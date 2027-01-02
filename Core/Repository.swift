@@ -117,7 +117,7 @@ struct Repository {
         -> Checkout
     {
         let key = UUID().uuidString.lowercased()
-        let branch = "perch/" + key
+        let branch = "agentsabove/" + key
         try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
         let path = parent.appendingPathComponent(key).path
         _ = try git(["worktree", "add", "-b", branch, path, base])
@@ -130,7 +130,7 @@ struct Repository {
         let source = Repository(folder: tree.path)
         guard try source.git(["status", "--porcelain"]).isEmpty,
             try source.git(["branch", "--show-current"]) == tree.branch
-        else { throw FlightError("Commit changes on the Perch branch before merging.") }
+        else { throw FlightError("Commit changes on the AgentsAbove branch before merging.") }
         let commit = try source.head()
         guard commit != tree.base else { throw FlightError("No new commits to merge.") }
         _ = try git(["merge", "--ff-only", commit])

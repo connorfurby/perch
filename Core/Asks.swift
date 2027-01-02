@@ -1,7 +1,7 @@
 import CoreFoundation
 import Foundation
 
-/// A request for approval that you can answer from Perch. The agent's hook is waiting for the
+/// A request for approval that you can answer from AgentsAbove. The agent's hook is waiting for the
 /// answer in ~/.perch/answers.
 struct Ask: Identifiable, Equatable {
     /// The name of the note that brought it, which starts with the hook's process number.

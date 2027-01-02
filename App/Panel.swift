@@ -109,7 +109,7 @@ struct Panel: View {
         let missing = model.shown.filter { !model.connected.contains($0.id) }
         if !missing.isEmpty { Connect(model: model, missing: missing) }
         if model.shown.isEmpty {
-            Hint("Perch watches Claude Code, Codex and Grok Build. Add an account in settings to begin.")
+            Hint("AgentsAbove watches Claude Code, Codex and Grok Build. Add an account in settings to begin.")
         }
         if !s.needsYou.isEmpty { Card(tint: .orange.opacity(0.22)) { rows(s.needsYou, 6) } }
         let rest = s.list(.working) + s.list(.done)
@@ -396,7 +396,7 @@ private struct Settings: View {
         }
         VStack(spacing: 12) {
             toggle("Tell me when I'm needed", "Approvals, questions and errors", $model.notify)
-            toggle("Approve from Perch", "Buttons for Claude Code and Codex", $model.answer)
+            toggle("Approve from AgentsAbove", "Buttons for Claude Code and Codex", $model.answer)
             toggle("Tell me when a chat finishes", nil, $model.notifyDone)
             toggle("Tell me about limits", "Nearly used up, or ready again", $model.notifyLimits)
             toggle("Floating card", "Stays on screen while agents work", $model.strip)
@@ -406,16 +406,16 @@ private struct Settings: View {
         }
         .padding(16)
         .glass(24)
-        Text("Control + Option + P opens Perch from anywhere").font(.system(size: 11)).foregroundStyle(.secondary)
+        Text("Control + Option + P opens AgentsAbove from anywhere").font(.system(size: 11)).foregroundStyle(.secondary)
         Button {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(model.report(), forType: .string)
-            model.trouble = "Copied. It says what Perch can see, without names, titles or keys. Paste it to Claude if something is missing."
+            model.trouble = "Copied. It says what AgentsAbove can see, without names, titles or keys. Paste it to Claude if something is missing."
         } label: { Text("Copy Report").fontWeight(.medium).frame(maxWidth: .infinity).frame(height: 38).contentShape(Capsule()) }
             .buttonStyle(.plain)
             .glass(19, press: true)
-            .help("What Perch can and can't see, for fixing problems")
-        Button { NSApp.terminate(nil) } label: { Text("Quit Perch").fontWeight(.medium).frame(maxWidth: .infinity).frame(height: 38).contentShape(Capsule()) }
+            .help("What AgentsAbove can and can't see, for fixing problems")
+        Button { NSApp.terminate(nil) } label: { Text("Quit AgentsAbove").fontWeight(.medium).frame(maxWidth: .infinity).frame(height: 38).contentShape(Capsule()) }
             .buttonStyle(.plain)
             .glass(19, press: true)
     }

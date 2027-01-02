@@ -36,7 +36,7 @@ struct Account: Codable, Identifiable, Equatable {
     var name: String
     var folder: String
     var browser: Browser?
-    /// Picked by you, so Perch won't choose for you again.
+    /// Picked by you, so AgentsAbove won't choose for you again.
     var browserPicked = false
     var hidden = false
 

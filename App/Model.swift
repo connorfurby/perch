@@ -69,7 +69,7 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
     var notifyDone: Bool { get { prefs.bool(forKey: "notifyDone") } set { objectWillChange.send(); prefs.set(newValue, forKey: "notifyDone") } }
     var notifyLimits: Bool { get { prefs.bool(forKey: "notifyLimits") } set { objectWillChange.send(); prefs.set(newValue, forKey: "notifyLimits"); if newValue { askToNotify() } } }
     var strip: Bool { get { prefs.bool(forKey: "strip") } set { objectWillChange.send(); prefs.set(newValue, forKey: "strip"); changed() } }
-    /// Buttons for approvals. Off means Perch only ever watches.
+    /// Buttons for approvals. Off means AgentsAbove only ever watches.
     var answer: Bool {
         get { prefs.bool(forKey: "answer") }
         set { objectWillChange.send(); prefs.set(newValue, forKey: "answer"); if !newValue { asks.forEach { Ask.write(.pass, $0.id) }; asks = [] } }
@@ -152,7 +152,7 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
     func connect(_ a: Account, _ on: Bool) {
         do { try Hooks.set(a, on: on); trouble = nil } catch { trouble = error.localizedDescription }
         connected = Set(accounts.filter { Hooks.installed($0) }.map(\.id))
-        if on, a.agent == .codex, trouble == nil { trouble = "One more step for \(a.name): type /hooks in Codex and trust Perch." }
+        if on, a.agent == .codex, trouble == nil { trouble = "One more step for \(a.name): type /hooks in Codex and trust AgentsAbove." }
         if on { askToNotify() }
     }
 
@@ -190,10 +190,10 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
         }
         if let d = try? Data(contentsOf: Paths.book), let b = try? JSONDecoder().decode(Book.self, from: d) { book = b; book.weed() }
         survey()
-        // Hooks from an older Perch don't say whose they are.
+        // Hooks from an older AgentsAbove don't say whose they are.
         for a in accounts where connected.contains(a.id) {
             let moved = (try? Hooks.set(a, on: true)) ?? false
-            if moved, a.agent == .codex { trouble = "Perch updated its Codex hook. Type /hooks in Codex and trust it again." }
+            if moved, a.agent == .codex { trouble = "AgentsAbove updated its Codex hook. Type /hooks in Codex and trust it again." }
         }
         drain()
         look()
@@ -331,13 +331,13 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
 
     // MARK: Answering
 
-    /// Decides whether Perch can offer buttons for this request. If not, the hook lets go at once.
+    /// Decides whether AgentsAbove can offer buttons for this request. If not, the hook lets go at once.
     private func take(_ e: Event, at date: Date) {
         guard !e.ticket.isEmpty else { return }
         guard answer, let ask = Ask(e, at: date), Processes.alive(ask.pid) else { Ask.write(.pass, e.ticket); return }
         if ask.agent == .codex {
-            // Codex can't show its own prompt while Perch waits. So only wait when you are
-            // looking at something else, and Perch can tell when you come back.
+            // Codex can't show its own prompt while AgentsAbove waits. So only wait when you are
+            // looking at something else, and AgentsAbove can tell when you come back.
             guard let home = Processes.app(of: board.sessions[ask.session]?.pid ?? 0), !home.isActive else { Ask.write(.pass, ask.id); return }
         }
         Ask.write(.hold, ask.id)
@@ -514,8 +514,8 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
 
     func tell(_ id: String, _ title: String, _ body: String) {
         let c = UNMutableNotificationContent()
-        c.title = privateMode ? "Perch" : title
-        c.body = privateMode ? "Open Perch for details." : body
+        c.title = privateMode ? "AgentsAbove" : title
+        c.body = privateMode ? "Open AgentsAbove for details." : body
         c.sound = .default
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: c, trigger: nil))
     }
@@ -558,10 +558,10 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
                 guard let now = board.sessions[s.id], now.phase == s.phase, now.since == s.since else { return }
                 let c = UNMutableNotificationContent()
                 c.title = "\(s.label.isEmpty ? s.agent.tool : "\(s.agent.tool), \(s.label)"): \(s.phase.label.lowercased())"
-                if privateMode { c.title = "Perch · " + s.phase.label }
+                if privateMode { c.title = "AgentsAbove · " + s.phase.label }
                 if s.hitLimit && !s.isCloud && flight.relayed[s.id] != s.since { c.categoryIdentifier = "limit" }
                 c.subtitle = privateMode ? "" : s.heading
-                c.body = privateMode ? "Open Perch to view the details." : s.detail
+                c.body = privateMode ? "Open AgentsAbove to view the details." : s.detail
                 c.sound = .default
                 c.threadIdentifier = s.id
                 // Only when the whole request fits, and only one is waiting.
@@ -610,7 +610,7 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
 
     // MARK: Accounts and projects together
 
-    /// How much of an account's fullest limit is left, or -1 if Perch doesn't know.
+    /// How much of an account's fullest limit is left, or -1 if AgentsAbove doesn't know.
     func room(_ account: String) -> Double { status.usage.first { $0.account == account }?.room ?? -1 }
     /// Accounts with the most left first.
     var byRoom: [Account] { shown.sorted { room($0.id) > room($1.id) } }
@@ -643,11 +643,11 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
         mission.show(.relay, folder: s.cwd, session: s, account: a.id)
     }
 
-    /// What Perch can and can't see, to paste to whoever is fixing it. No names, addresses,
+    /// What AgentsAbove can and can't see, to paste to whoever is fixing it. No names, addresses,
     /// titles, folders or keys.
     func report() -> String {
         let fm = FileManager.default
-        var out = ["Perch \(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"), macOS \(ProcessInfo.processInfo.operatingSystemVersionString)"]
+        var out = ["AgentsAbove \(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"), macOS \(ProcessInfo.processInfo.operatingSystemVersionString)"]
         for a in accounts {
             out.append("\(a.id)\(a.hidden ? " (removed)" : ""): signed in \(emails[a.id] == nil ? "no" : "yes"), hooks \(connected.contains(a.id) ? "on" : "off"), limits \(usage[a.id]?.note ?? (usage[a.id]?.updated == nil ? "none" : "ok")), \(a.command) open: \(Processes.running(a.command) ? "yes" : "no")")
             if let source = codexSources[a.id] { out.append("  Codex: " + source) }
@@ -689,10 +689,15 @@ enum Phone {
     static let folder = Paths.home.appendingPathComponent("Library/Mobile Documents/iCloud~dk~simonbs~Scriptable/Documents")
     static var ready: Bool { FileManager.default.fileExists(atPath: folder.path) }
     static func install() {
-        guard let js = Bundle.main.url(forResource: "Perch", withExtension: "js"), let d = try? Data(contentsOf: js) else { return }
-        try? d.write(to: folder.appendingPathComponent("Perch.js"), options: .atomic)
+        guard let js = Bundle.main.url(forResource: "AgentsAbove", withExtension: "js"), let d = try? Data(contentsOf: js) else { return }
+        try? d.write(to: folder.appendingPathComponent("AgentsAbove.js"), options: .atomic)
+        // Existing Scriptable widgets still point at the previous filename.
+        let legacy = folder.appendingPathComponent("Perch.js")
+        if FileManager.default.fileExists(atPath: legacy.path) {
+            try? d.write(to: legacy, options: .atomic)
+        }
     }
-    static func remove() { for f in ["Perch.js", "perch.json"] { try? FileManager.default.removeItem(at: folder.appendingPathComponent(f)) } }
+    static func remove() { for f in ["AgentsAbove.js", "Perch.js", "perch.json"] { try? FileManager.default.removeItem(at: folder.appendingPathComponent(f)) } }
 
     /// Only what the widget draws. Folder paths, commands and process details stay on the Mac.
     static func send(_ s: Status) {

@@ -236,7 +236,7 @@ extension Model {
             alerts = alerts.filter { key, _ in !ignored.contains(key) && status.list(.working).contains { $0.id == key } }
             if notify {
                 for (id, message) in alerts where warnings[id] == nil {
-                    tell(id, "An agent may be stuck", privateMode ? "Open Perch to check." : message)
+                    tell(id, "An agent may be stuck", privateMode ? "Open AgentsAbove to check." : message)
                 }
             }
             warnings = alerts

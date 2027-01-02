@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs the built app for real: an agent asks for approval, and Perch has to notice.
+# Runs the built app for real: an agent asks for approval, and AgentsAbove has to notice.
 set -euo pipefail
 sw_vers -productVersion
 cd "$(dirname "$0")/.."
@@ -26,12 +26,12 @@ cat <<'J'
 J
 S
 chmod +x ~/fake/grok
-# And a Claude Code whose sign-in has run out. Perch has to ask it to renew.
+# And a Claude Code whose sign-in has run out. AgentsAbove has to ask it to renew.
 echo '{"claudeAiOauth":{"accessToken":"old","expiresAt":1000}}' > ~/.claude/.credentials.json
 printf '#!/bin/sh\necho "$PERCH_QUIET $*" > ~/fake/asked\n' > ~/fake/claude
 chmod +x ~/fake/claude
 echo 'export PATH="$HOME/fake:$PATH"' >> ~/.zshrc
-# A chat that was open before Perch, in a project, and that no hook ever mentions.
+# A chat that was open before AgentsAbove, in a project, and that no hook ever mentions.
 mkdir -p ~/site/.git ~/.claude/sessions ~/.claude/projects/-Users-x-site
 echo 'ref: refs/heads/main' > ~/site/.git/HEAD
 printf '[remote "origin"]\n\turl = git@github.com:me/site.git\n' > ~/site/.git/config
@@ -40,7 +40,7 @@ echo '{"type":"user","cwd":"'$HOME'/site","message":{"role":"user","content":"Pa
 {"type":"assistant","message":{"role":"assistant","stop_reason":"tool_use","content":[{"type":"tool_use","name":"Edit","input":{"file_path":"/a/door.css"}}]}}' > ~/.claude/projects/-Users-x-site/quiet-1.jsonl
 quiet() { echo '{"pid":'$old',"sessionId":"quiet-1","cwd":"'$HOME'/site","startedAt":'$(date +%s)'000,"status":"'$1'","statusUpdatedAt":'$(date +%s)'000}' > ~/.claude/sessions/$old.json; }
 quiet busy
-open build/Perch.app
+open build/AgentsAbove.app
 for _ in $(seq 20); do [ -f ~/.perch/pid ] && break; sleep 1; done
 sleep 3
 say() { echo "$1" | ~/.perch/hook.sh claude; }
@@ -68,7 +68,7 @@ import Foundation
 // The panel hangs under the menu bar icon, which isn't in the same place on every Mac. The
 // numbers are for a panel whose right edge is at 955.
 let all = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
-let panel = all.filter { $0["kCGWindowOwnerName"] as? String == "Perch" }.compactMap { $0["kCGWindowBounds"] as? [String: Double] }.first { $0["Width"] == 368 }
+let panel = all.filter { $0["kCGWindowOwnerName"] as? String == "AgentsAbove" }.compactMap { $0["kCGWindowBounds"] as? [String: Double] }.first { $0["Width"] == 368 }
 guard let panel else { print("The panel isn't open"); exit(1) }
 let p = CGPoint(x: Double(CommandLine.arguments[1])! + panel["X"]! + 368 - 955, y: Double(CommandLine.arguments[2])!)
 for t in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
@@ -102,23 +102,23 @@ grep -q '/.perch/hook.sh claude claude' ~/.claude/settings.json && echo "Clicked
 for spot in "729 97 usage" "813 97 projects" "897 97 today"; do set -- $spot; build/click $1 $2; sleep 1; screencapture -x build/pictures/real-$3.png; done
 build/click 923 55; sleep 1
 screencapture -x build/pictures/clicked.png
-# The widget runs locked down. A tiny app with the same limits must read Perch's file and
+# The widget runs locked down. A tiny app with the same limits must read AgentsAbove's file and
 # nothing else, or the widget would be blank.
 box=build/Box.app/Contents
 mkdir -p $box/MacOS build/box
 cat > build/box/main.swift <<'S'
 import Foundation
-let other = try? Data(contentsOf: Paths.home.appendingPathComponent(".claude/perch-secret"))
+let other = try? Data(contentsOf: Paths.home.appendingPathComponent(".claude/agentsabove-secret"))
 print("Locked-down read: \(Status.load()?.needsYou.first?.heading ?? "nothing"), other files: \(other == nil ? "blocked" : "OPEN")")
 S
-echo hidden > ~/.claude/perch-secret
+echo hidden > ~/.claude/agentsabove-secret
 swiftc -swift-version 5 Core/Models.swift build/box/main.swift -o $box/MacOS/Box
-sed 's/PerchWidget/Box/; s/com.connorfurby.perch.widget/com.connorfurby.perch.box/; s/XPC!/APPL/' build/Perch.app/Contents/PlugIns/PerchWidget.appex/Contents/Info.plist > $box/Info.plist
+sed 's/AgentsAboveWidget/Box/; s/com.connorfurby.perch.widget/com.connorfurby.perch.box/; s/XPC!/APPL/' build/AgentsAbove.app/Contents/PlugIns/AgentsAboveWidget.appex/Contents/Info.plist > $box/Info.plist
 codesign --force --sign - --entitlements Widget/Widget.entitlements build/Box.app
 got=$($box/MacOS/Box); echo "$got"
-rm ~/.claude/perch-secret
+rm ~/.claude/agentsabove-secret
 [ "$got" = "Locked-down read: Say hello, other files: blocked" ]
-du -sh build/Perch.app
+du -sh build/AgentsAbove.app
 quiet idle; sleep 5
 grep -o '"id":"quiet-1"[^}]*"phase":"done"' ~/.perch/status.json >/dev/null && echo "Clicked: and saw it finish" || { echo "FAIL before ""Clicked: and saw it finish"; exit 1; }
 build/click 923 55; sleep 1; build/click 877 55; sleep 1; screencapture -x build/pictures/real-plus.png
@@ -130,7 +130,7 @@ osascript -e 'quit app "Terminal"' || pkill Terminal || true
 quiet busy; sleep 5
 screencapture -x build/pictures/real-strip.png
 echo '{"hook_event_name":"StopFailure","session_id":"quiet-1","error":"rate_limit"}' | ~/.perch/hook.sh claude; sleep 1
-open build/Perch.app; sleep 2; screencapture -x build/pictures/real-full.png
+open build/AgentsAbove.app; sleep 2; screencapture -x build/pictures/real-full.png
 # Before handing it over, a real request: the Approve button has to answer the waiting hook.
 echo '{"hook_event_name":"PermissionRequest","session_id":"smoke-1","cwd":"/tmp","tool_name":"Bash","tool_input":{"command":"echo one\necho two","description":"Count"}}' | ~/.perch/hook.sh claude claude ask > build/answer.txt & hook=$!
 sleep 2; screencapture -x build/pictures/real-ask.png
@@ -157,7 +157,7 @@ cat > "$log" <<'JSON'
 {"type":"event_msg","payload":{"type":"user_message","message":"Check the build"}}
 {"type":"response_item","payload":{"type":"function_call","name":"exec_command","arguments":"{\"cmd\":\"npm test\"}"}}
 JSON
-open build/Perch.app
+open build/AgentsAbove.app
 for _ in $(seq 20); do grep -q '"activity":"Running npm test"' ~/.perch/status.json && break; sleep 1; done
 grep -q '"activity":"Running npm test"' ~/.perch/status.json
 echo '{"type":"event_msg","payload":{"type":"task_complete","last_agent_message":"Desktop finished"}}' >> "$log"

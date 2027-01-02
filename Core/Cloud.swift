@@ -1,7 +1,7 @@
 import Foundation
 
 /// A Claude Code chat that runs on Anthropic's computers: started on the web, on your phone or
-/// with `claude --cloud`. Nothing of it is on this Mac, so Perch asks each account for its list.
+/// with `claude --cloud`. Nothing of it is on this Mac, so AgentsAbove asks each account for its list.
 struct CloudChat: Equatable {
     var id: String
     var title: String

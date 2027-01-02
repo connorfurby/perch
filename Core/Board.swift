@@ -34,7 +34,7 @@ struct Event {
     }
 
     init?(json: [String: Any], from source: String) {
-        // Cursor runs Claude's hooks too, and it isn't an agent Perch shows.
+        // Cursor runs Claude's hooks too, and it isn't an agent AgentsAbove shows.
         guard json["cursor_version"] == nil, var agent = Agent(rawValue: source) else { return nil }
         // Grok Build also runs Claude's hooks. Its own field names give it away.
         if json["hookEventName"] != nil { agent = .grok }
