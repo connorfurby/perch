@@ -19,75 +19,56 @@ struct Dashboard: View {
     @ObservedObject var model: Model
     @ObservedObject var draft: Draft
     @State var query = ""
+    @State var searchOpen = false
     @FocusState var searching: Bool
     @AppStorage("streamer") var privacy = false
     @AppStorage("dense") var dense = false
 
     var body: some View {
-        HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 16) {
-                Label("Perch", systemImage: "bird.fill").font(.title2.bold()).padding(.horizontal, 10)
-                TextField("Search   ⌘K", text: $query).textFieldStyle(.roundedBorder).focused($searching)
-                    .onSubmit { if let p = pages.first { go(p) } }
-                    .disabled(privacy)
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 3) {
-                        ForEach(pages) { page in
-                            if query.isEmpty {
-                                if page == .overview { caption("Workspace") }
-                                if page == .race { caption("Automation") }
-                                if page == .insights { caption("Manage") }
-                            }
-                            Button {
-                                go(page)
-                            } label: {
-                                HStack(spacing: 10) {
-                                    Image(systemName: page.symbol).frame(width: 18)
-                                    Text(page.rawValue)
-                                    Spacer()
-                                    if page == .queue && !model.flight.queue.isEmpty {
-                                        Text("\(model.flight.queue.count)").monospacedDigit()
-                                    }
-                                }
-                                .padding(.horizontal, 10).frame(height: dense ? 27 : 34)
-                                .foregroundStyle(draft.page == page ? Color.white : Color.primary)
-                                .background(draft.page == page ? Color.indigo : Color.clear, in: RoundedRectangle(cornerRadius: 9))
-                                .contentShape(Rectangle())
-                            }.buttonStyle(.plain)
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Button { model.mission.back() } label: {
+                    Label("Perch", systemImage: "chevron.left").fontWeight(.medium)
+                }.buttonStyle(.plain).help("Back to live chats")
+                Divider().frame(height: 16)
+                Text(privacy ? "Streamer mode" : draft.page.rawValue).font(.headline).lineLimit(1)
+                Spacer()
+                if !privacy {
+                    Menu {
+                        Button("Choose folder…") { choose() }
+                        ForEach(model.projects.filter { !$0.root.isEmpty }) { p in
+                            Button(p.name) { draft.select(p.root) }
                         }
-                        if !query.isEmpty && !privacy { matches }
-                    }
+                    } label: {
+                        Label(draft.folder.isEmpty ? "Project" : (draft.folder as NSString).lastPathComponent, systemImage: "folder").lineLimit(1)
+                    }.frame(maxWidth: 170).disabled(draft.busy).help(draft.folder)
+                    Button { searchOpen.toggle(); if !searchOpen { query = "" } } label: { Image(systemName: "magnifyingglass") }.keyboardShortcut("k")
+                    Button { go(.launch) } label: { Image(systemName: "plus") }.keyboardShortcut("n")
                 }
-                Label(model.status.summary, systemImage: model.status.needsYou.isEmpty ? "checkmark.circle" : "hand.raised.fill")
-                    .foregroundStyle(model.status.needsYou.isEmpty ? Color.secondary : Color.orange).padding(.leading, 8)
-            }
-            .padding(14).frame(width: 210).background(.regularMaterial)
-            Divider()
-            VStack(spacing: 0) {
-                HStack {
-                    Text(privacy ? "Streamer mode" : draft.page.rawValue).font(.title.bold())
-                    Spacer()
-                    if !privacy {
-                        Menu {
-                            Button("Choose folder…") { choose() }
-                            ForEach(model.projects.filter { !$0.root.isEmpty }) { p in
-                                Button(p.name) { draft.select(p.root) }
-                            }
-                        } label: {
-                            Label(
-                                draft.folder.isEmpty ? "Choose project" : (draft.folder as NSString).lastPathComponent,
-                                systemImage: "folder"
-                            )
-                            .lineLimit(1)
-                        }.frame(maxWidth: 220).disabled(draft.busy).help(draft.folder)
-                        Button {
-                            go(.launch)
-                        } label: {
-                            Image(systemName: "plus")
-                        }.help("New task").keyboardShortcut("n")
+            }.padding(.horizontal, 16).frame(height: 48)
+            if !privacy {
+                HStack(spacing: 3) {
+                    ForEach([Page.overview, .launch, .changes, .relay, .queue, .insights]) { page in
+                        Button { go(page) } label: {
+                            Text(page.rawValue).font(.system(size: 12, weight: draft.page == page ? .semibold : .regular))
+                                .frame(maxWidth: .infinity).frame(height: 28)
+                                .background(Color.wash(draft.page == page ? 0.27 : 0), in: Capsule())
+                                .contentShape(Capsule())
+                        }.buttonStyle(.plain)
                     }
-                }.padding(.horizontal, 24).padding(.vertical, 14)
-                Divider()
+                    Menu("More") {
+                        ForEach([Page.race, .workflow, .rules, .tools, .look]) { page in
+                            Button { go(page) } label: { Label(page.rawValue, systemImage: page.symbol) }
+                        }
+                    }.fixedSize()
+                }.padding(4).background(.quaternary, in: Capsule()).padding(.horizontal, 12).padding(.bottom, 8)
+                if searchOpen {
+                    TextField("Find a tool, chat, project or account", text: $query)
+                        .focused($searching).onAppear { searching = true }.textFieldStyle(.roundedBorder).padding(.horizontal, 16).padding(.bottom, 8)
+                        .onSubmit { if let page = pages.first { go(page) } }
+                }
+            }
+            Divider()
                 if privacy {
                     VStack(spacing: 18) {
                         Image(systemName: "eye.slash").font(.largeTitle)
@@ -110,15 +91,16 @@ struct Dashboard: View {
                                     Button("Dismiss") { draft.error = "" }
                                 }
                             }
-                            content
-                        }.padding(dense ? 14 : 24).frame(maxWidth: .infinity, alignment: .leading)
+                            if searchOpen {
+                                ForEach(pages) { page in
+                                    Button { go(page) } label: { Label(page.rawValue, systemImage: page.symbol) }.buttonStyle(.plain)
+                                }
+                                if !query.isEmpty { matches }
+                            } else { content }
+                        }.padding(dense ? 8 : 13).frame(maxWidth: .infinity, alignment: .leading)
                     }.id(draft.page)
                 }
-            }.background(
-                LinearGradient(
-                    colors: [.indigo.opacity(0.075), .teal.opacity(0.035), .clear], startPoint: .topLeading, endPoint: .bottomTrailing))
         }
-        .background(Button("") { searching = true }.keyboardShortcut("k").hidden())
         .tint(.indigo)
     }
 
@@ -130,10 +112,12 @@ struct Dashboard: View {
     func go(_ page: Page) {
         draft.page = page
         query = ""
+        searchOpen = false
         searching = false
     }
     func choose() {
         let panel = NSOpenPanel()
+        panel.level = NSWindow.Level(rawValue: NSWindow.Level.popUpMenu.rawValue + 1)
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         if panel.runModal() == .OK, let url = panel.url { draft.select(url.path) }

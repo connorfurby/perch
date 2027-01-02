@@ -8,7 +8,7 @@ bash build.sh
 open build/Perch.app
 ~~~
 
-Quit a previously installed copy first. Perch only runs one instance. The menu bar panel opens with Control–Option–P. Select the grid icon to open Mission Control. Press Command–K in the dashboard to find a page, project, chat or account. Command–N opens Launch. Use the green window button for full screen.
+Quit a previously installed copy first. Perch only runs one instance. The menu bar panel opens with Control–Option–P. Select the grid icon to open Mission Control. All tools open directly under the menu bar. Select More for worktrees, workflows, rules, integrations and appearance. Press Command–K to find a page, project, chat or account. Command–N opens Launch. Use the Perch back button to return to live chats.
 
 ## A first run
 
@@ -40,7 +40,7 @@ Choosing a winner only marks a selection. Commit the desired changes in its chec
 
 ## Live Codex troubleshooting
 
-Open a local Codex desktop or CLI thread and submit a prompt. Perch follows JSONL files under each discovered Codex home's sessions directory. It uses file events plus periodic rescans. A fresh active log can show work without a matching process name or trusted hook. An abandoned log can appear busy for up to 15 minutes. Large single records beyond the bounded reader may delay updates. Connect and trust Perch in Codex with /hooks for reliable approvals. Ordinary ChatGPT web conversations and remote Codex cloud tasks do not expose these local files.
+Open a local Codex desktop or CLI thread and submit a prompt. Perch follows JSONL files under each discovered Codex home's sessions directory. It uses file events, periodic rescans and a read-only check of Codex’s local thread index and turn status databases when available. Settings → Copy Report includes the status of these sources. A fresh active log can show work without a matching process name or trusted hook. An abandoned log can appear busy for up to 15 minutes. Large single records beyond the bounded reader may delay updates. Connect and trust Perch in Codex with /hooks for reliable approvals. Ordinary ChatGPT web conversations and remote Codex cloud tasks do not expose these local files.
 
 ## Distribution
 

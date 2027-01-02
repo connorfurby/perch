@@ -8,7 +8,7 @@ macOS 14 or newer. On macOS 26 it is drawn in Liquid Glass.
 
 ## Desktop Mission Control
 
-Open the grid button in Perch to manage live sessions, inspect Git changes, review handoffs,
+Select the grid button in the menu bar panel to manage live sessions, inspect Git changes, review handoffs,
 schedule tasks, race agents in worktrees and run multi-step workflows. The [desktop guide](MISSION.md)
 covers local builds, setup, supported integrations and privacy controls. For this development
 branch, build from source. The published release may be older.

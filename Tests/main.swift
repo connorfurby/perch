@@ -1,3 +1,4 @@
+import SQLite3
 import Foundation
 
 var failures = 0
@@ -229,6 +230,46 @@ let rules = (on["hooks"] as! [String: Any])["PermissionRequest"] as! [[String: A
 check((rule["command"] as! String).hasSuffix(" ask") && rule["timeout"] as? Int == 1800, "only approvals wait")
 
 let round = Status.demo
+// A desktop turn can be in the SQLite WAL before a transcript exists.
+do {
+    let home = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try fm.createDirectory(at: home, withIntermediateDirectories: true)
+    defer { try? fm.removeItem(at: home) }
+    let account = Account(id: "desktop", agent: .codex, name: "Codex", folder: home.path)
+    func database(_ name: String) throws -> OpaquePointer {
+        var db: OpaquePointer?
+        guard sqlite3_open(account.file(name).path, &db) == SQLITE_OK, let db else { throw FlightError("Temporary SQLite database") }
+        return db
+    }
+    let state = try database("state_5.sqlite")
+    defer { sqlite3_close(state) }
+    let history = try database("thread_history_1.sqlite")
+    defer { sqlite3_close(history) }
+    check(sqlite3_exec(state, """
+        CREATE TABLE threads(id, cwd, title, rollout_path, source, archived, updated_at);
+        INSERT INTO threads VALUES('a','/tmp','Desktop test','','vscode',0,100);
+        INSERT INTO threads VALUES('b','/tmp','Helper','','subagent',0,100);
+        """,nil,nil,nil) == SQLITE_OK, "Codex thread fixtures")
+    check(sqlite3_exec(history, """
+        PRAGMA journal_mode=WAL;
+        CREATE TABLE thread_turns(thread_id,status,started_at,completed_at,turn_id,rollout_ordinal);
+        INSERT INTO thread_turns VALUES('a','completed',95,99,'first',0);
+        INSERT INTO thread_turns VALUES('a','inProgress',100,NULL,'second',2);
+        INSERT INTO thread_turns VALUES('b','inProgress',100,NULL,'helper',1);
+        """,nil,nil,nil) == SQLITE_OK, "Codex turn fixtures")
+    let index = CodexIndex(account, at: Date(timeIntervalSince1970: 101))
+    var current = [Seen]()
+    index.reconcile(&current)
+    check(current.count == 1 && current.first?.phase == .working && current.first?.title == "Desktop test", "desktop-only turn is live, helpers are excluded")
+    var board = Board()
+    board.observe(Seen(id:"a",agent:.codex,account:"desktop",phase:.done,at:Date(timeIntervalSince1970:99),turn:"first"))
+    if let turn = current.first { board.observe(turn) }
+    check(board.sessions["a"]?.phase == .working, "new turn IDs bypass completion grace period")
+    sqlite3_exec(history, "UPDATE thread_turns SET status='completed',completed_at=101 WHERE turn_id='second'", nil,nil,nil)
+    CodexIndex(account, at: Date(timeIntervalSince1970: 102)).reconcile(&current)
+    if let turn = current.first { board.observe(turn) }
+    check(board.sessions["a"]?.phase == .done, "SQLite completion clears active desktop turn")
+} catch { check(false, error.localizedDescription) }
 // Desktop Codex records can arrive without hooks or the beginning of a turn.
 check(Live.codexTail(Live.lines(call)).busy == true, "a tool call alone is live")
 let reply = #"{"type":"response_item","payload":{"type":"function_call_output","output":"done"}}"#

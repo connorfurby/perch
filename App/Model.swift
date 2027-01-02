@@ -14,7 +14,7 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
     var ignored = Set<String>()
     var checking = false
     var nextCheck = Date.distantPast
-    lazy var mission = MissionWindow(model: self)
+    let mission = MenuNavigation()
     var privateMode: Bool { UserDefaults.standard.bool(forKey: "streamer") }
     @Published private(set) var status = Status()
     @Published private(set) var accounts: [Account] = []
@@ -41,6 +41,7 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
     private var lastPhone = Date.distantPast
     private var lastFile = Data()
     private let watch = Watch()
+    private var codexSources = [String:String]()
     private let atlas = Atlas()
     private var eyes: Eyes?
     private var watched: [String] = []
@@ -206,6 +207,15 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
             w.resume()
             watcher = w
         }
+        // Desktop updates the SQLite WAL in place, which can coalesce file events.
+        Task { [weak self] in
+            while let self {
+                try? await Task.sleep(for: .seconds(2))
+                if self.shown.contains(where: { $0.agent == .codex }) { self.scan() }
+                else if FileManager.default.fileExists(atPath: Account.main(.codex).folder),
+                        !self.accounts.contains(where: { $0.agent == .codex && $0.isMain }) { self.survey() }
+            }
+        }
         Task { [weak self] in
             var n = 0
             while let self {
@@ -242,7 +252,10 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
         eyes = Eyes(folders) { [weak self] paths in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                let chats = paths.filter { $0.contains("/projects/") || $0.contains("/sessions/") }
+                let chats = paths.filter {
+                    $0.contains("/projects/") || $0.contains("/sessions/") ||
+                    ($0.contains(".sqlite") && ($0.contains("/thread_history_") || $0.contains("/state_")) && !$0.hasSuffix("-shm"))
+                }
                 guard !chats.isEmpty else { return }
                 Task { await self.watch.touch(chats, list); self.scan() }
             }
@@ -258,6 +271,7 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
         let list = shown
         Task {
             for s in await watch.look(list) { board.observe(s) }
+            codexSources = await watch.diagnostics
             count()
             publish()
             try? await Task.sleep(for: .seconds(1.5))
@@ -636,6 +650,7 @@ final class Model: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
         var out = ["Perch \(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"), macOS \(ProcessInfo.processInfo.operatingSystemVersionString)"]
         for a in accounts {
             out.append("\(a.id)\(a.hidden ? " (removed)" : ""): signed in \(emails[a.id] == nil ? "no" : "yes"), hooks \(connected.contains(a.id) ? "on" : "off"), limits \(usage[a.id]?.note ?? (usage[a.id]?.updated == nil ? "none" : "ok")), \(a.command) open: \(Processes.running(a.command) ? "yes" : "no")")
+            if let source = codexSources[a.id] { out.append("  Codex: " + source) }
             if a.agent == .claude {
                 out.append("  cloud: \(Fetch.cloudNotes[a.id] ?? "not asked yet")")
                 let files = ((try? fm.contentsOfDirectory(at: a.file("sessions"), includingPropertiesForKeys: nil)) ?? []).filter { $0.pathExtension == "json" }

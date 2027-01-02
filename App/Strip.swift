@@ -6,6 +6,7 @@ import SwiftUI
 @MainActor
 final class Strip: NSPanel {
     private let model: Model
+    private var revision = 0
     private var layout = ""
     private var down: NSEvent?
     private var corner: NSPoint?
@@ -17,6 +18,7 @@ final class Strip: NSPanel {
         isOpaque = false
         backgroundColor = .clear
         hasShadow = false
+        acceptsMouseMovedEvents = true
         level = .statusBar
         isReleasedWhenClosed = false
         hidesOnDeactivate = false
@@ -35,24 +37,27 @@ final class Strip: NSPanel {
         if hide || !busy || !model.strip {
             if isVisible { orderOut(nil); contentView = nil }
         } else if !isVisible {
-            let host = NSHostingView(rootView: StripView(model: model) { [weak self] h in
+            revision += 1
+            let current = revision
+            let host = NSHostingView(rootView: StripView(model: model) { [weak self] size in
                 // Never while the view is still being laid out.
-                DispatchQueue.main.async { self?.fit(h) }
+                DispatchQueue.main.async { if self?.revision == current { self?.fit(size) } }
             }.frame(maxHeight: .infinity, alignment: .top))
             host.sizingOptions = []
             contentView = host
-            fit(240)
+            fit(prefs.bool(forKey: "island") ? CGSize(width: 190, height: 39) : CGSize(width: Strip.width, height: 240))
             orderFrontRegardless()
         }
     }
 
-    private func fit(_ height: CGFloat) {
+    private func fit(_ size: CGSize) {
+        let height = ceil(size.height)
         guard height > 1, let main = NSScreen.screens.first else { return }
         if prefs.bool(forKey: "island") {
             let screens = NSScreen.screens
             let i = Int(prefs.string(forKey: "display") ?? "") ?? -1
             let screen = screens.indices.contains(i) ? screens[i] : main
-            let width: CGFloat = height < 75 ? 192 : Strip.width
+            let width = ceil(size.width)
             setFrame(NSRect(x: screen.frame.midX - width / 2, y: screen.visibleFrame.maxY - height, width: width, height: height), display: true)
             return
         }
@@ -79,11 +84,12 @@ final class Strip: NSPanel {
 
 struct StripView: View {
     @ObservedObject var model: Model
-    var resize: (CGFloat) -> Void = { _ in }
+    var resize: (CGSize) -> Void = { _ in }
 
     @AppStorage("island") var island = false
     @AppStorage("streamer") var privacy = false
     @State private var hovered = false
+    @State private var collapse: Task<Void, Never>?
     @Environment(\.accessibilityReduceMotion) var reduce
     var body: some View {
         let list = model.status.needsYou + model.status.list(.working), calm = model.status.needsYou.isEmpty
@@ -102,6 +108,18 @@ struct StripView: View {
                 }.buttonStyle(.plain)
             } else {
                 VStack(alignment: .leading, spacing: 2) {
+                    if island {
+                        Button { model.mission.show() } label: {
+                            HStack {
+                                Image(systemName: "bird.fill").foregroundStyle(.mint)
+                                Text(model.status.summary).fontWeight(.semibold)
+                                Spacer()
+                                Text("Open Perch").foregroundStyle(.secondary)
+                                Image(systemName: "chevron.right").font(.caption)
+                            }.padding(.horizontal, 10).frame(height: 30).contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                        if !list.isEmpty { Divider() }
+                    }
                     ForEach(list.prefix(4)) { s in
                         Button { model.open(s.id) } label: {
                             HStack(spacing: 9) {
@@ -125,21 +143,45 @@ struct StripView: View {
                         Text(source.agent.tool + " · " + source.heading).font(.caption.bold()).lineLimit(2).padding(.horizontal, 8)
                         Request(ask: ask, model: model).padding(8)
                     }
-                    if list.isEmpty { Button("Open Mission Control") { model.mission.show() }.padding() }
+                    if list.isEmpty && !island { Button("Open Perch") { model.mission.show() }.padding() }
                     if list.count > 4 { Text("and \(list.count - 4) more").font(.system(size: 11)).foregroundStyle(.secondary).padding(.leading, 39).padding(.bottom, 4) }
                 }
                 .padding(5)
-                .frame(width: 280)
-                .glass(20, tint: calm ? nil : .orange.opacity(0.2))
+                .frame(width: island ? 352 : 280)
+                .modifier(StripSurface(island: island, calm: calm))
             }
         }
         .padding(island ? 3 : 10)
         .contentShape(Rectangle())
-        .onHover { hovered = $0 }
-        .animation(reduce ? nil : .spring(duration: 0.27), value: compact)
+        .onHover { inside in
+            collapse?.cancel()
+            if inside { hovered = true }
+            else {
+                collapse = Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(260))
+                    guard !Task.isCancelled else { return }
+                    hovered = false
+                }
+            }
+        }
+        .onDisappear { collapse?.cancel() }
         .contextMenu { Button("Turn Off the Floating Card") { model.strip = false } }
         .fixedSize()
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { resize($0) }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { resize($0) }
+    }
+}
+
+private struct StripSurface: ViewModifier {
+    var island: Bool
+    var calm: Bool
+    func body(content: Content) -> some View {
+        if island {
+            content.environment(\.colorScheme, .dark)
+                .foregroundStyle(.white)
+                .background(.black.opacity(0.96), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        } else {
+            content.glass(20, tint: calm ? nil : .orange.opacity(0.2))
+        }
     }
 }
 

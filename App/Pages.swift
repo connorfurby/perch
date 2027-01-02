@@ -31,7 +31,6 @@ struct Composer: View {
                 Button("More options…") {
                     model.mission.show(.launch, folder: model.book.projects[c.wrappedValue.project]?.root ?? "")
                     model.mission.draft.task = c.wrappedValue.text
-                    close()
                 }
                 Spacer()
                 Button("Start", action: start).buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.small)
@@ -92,7 +91,7 @@ struct Projects: View {
             .buttonStyle(.plain)
             if shown {
                 if model.clash(p) {
-                    Button("Start in an isolated worktree…") { model.mission.show(.launch, folder: p.root); model.mission.draft.isolate = true; close() }
+                    Button("Start in an isolated worktree…") { model.mission.show(.launch, folder: p.root); model.mission.draft.isolate = true }
                     Label("Two agents are changing the same folder", systemImage: "exclamationmark.triangle.fill")
                         .font(.system(size: 11)).foregroundStyle(.orange).padding(.horizontal, 12).padding(.vertical, 4)
                 }

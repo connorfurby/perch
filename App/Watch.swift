@@ -37,6 +37,28 @@ actor Watch {
     private var logs: [String: String] = [:]
     private var notes: [String: Note] = [:]
     private var heads: [String: (cwd: String, title: String, id: String)] = [:]
+    private struct Snapshot {
+        let signature: [Date]
+        let readAt: Date
+        let index: CodexIndex
+    }
+    private var snapshots = [String: Snapshot]()
+    private var activeTurns = [String: Seen]()
+    private func codexIndex(_ a: Account, _ now: Date) -> CodexIndex {
+        // SQLite commits can land in the WAL without touching the main file.
+        let signature = ["state_5.sqlite", "thread_history_1.sqlite"].flatMap { name in
+            [name, name + "-wal"].map { file in
+                ((try? FileManager.default.attributesOfItem(atPath: a.file(file).path))?[.modificationDate] as? Date) ?? .distantPast
+            }
+        }
+        if let prior = snapshots[a.folder], prior.signature == signature, now.timeIntervalSince(prior.readAt) < 10 {
+            return prior.index
+        }
+        let index = CodexIndex(a, at: now)
+        snapshots[a.folder] = Snapshot(signature: signature, readAt: now, index: index)
+        return index
+    }
+    private(set) var diagnostics = [String:String]()
     private var looked: [String: Date] = [:]
 
     /// Files that just changed.
@@ -61,6 +83,13 @@ actor Watch {
             looked[a.folder] = now
             for (u, _) in Logs.recent(a.file(a.agent == .claude ? "projects" : "sessions"), 12).prefix(40) where Watch.chat(u.path, a.agent) { logs[u.path] = a.id }
         }
+        var indexes = [String:CodexIndex]()
+        for a in accounts where a.agent == .codex {
+            let index = codexIndex(a, now)
+            indexes[a.id] = index
+            for path in index.files { logs[path] = a.id }
+            diagnostics[a.id] = "index \(index.stateAvailable ? "readable" : "unavailable"), history \(index.historyAvailable ? "readable" : "unavailable"), \(index.files.count) indexed logs, \(index.turns.count) recent turns"
+        }
         var out: [Seen] = [], sure = Set<String>()
         for a in accounts where a.agent == .claude {
             let dir = a.file("sessions")
@@ -83,25 +112,38 @@ actor Watch {
         }
         var open: [Agent: Bool] = [:]
         for (path, id) in logs {
-            guard let a = accounts.first(where: { $0.id == id }), let (at, t) = tail(path, a.agent), now.timeIntervalSince(at) < 12 * 3600 else { logs[path] = nil; notes[path] = nil; heads[path] = nil; continue }
+            guard let a = accounts.first(where: { $0.id == id }), let (at, t) = tail(path, a.agent, since: now.addingTimeInterval(-43200)) else { logs[path] = nil; notes[path] = nil; heads[path] = nil; continue }
             // Claude Code's own list is better. Older versions don't keep one.
             if a.agent == .claude, FileManager.default.fileExists(atPath: a.file("sessions").path) { continue }
-            let h = head(path, a.agent), age = now.timeIntervalSince(at)
+            let h = indexes[id]?.metadata[path] ?? head(path, a.agent), age = now.timeIntervalSince(at)
             guard !h.id.isEmpty, !sure.contains(h.id), h.cwd != Paths.root.path else { continue }
-            if open[a.agent] == nil { open[a.agent] = Processes.running(a.command) }
+            if a.agent != .codex, open[a.agent] == nil { open[a.agent] = Processes.running(a.command) }
             var s = Seen(id: h.id, agent: a.agent, account: a.id, phase: .recent, at: at, cwd: h.cwd, title: h.title, transcript: path)
+            s.turn = t.turn
             if open[a.agent] == true || (a.agent == .codex && age < 900) {
                 if t.busy == true, age < 900 { s.phase = .working; s.activity = t.activity }
                 if t.busy == false, age < 3600 { s.phase = t.failed ? .failed : .done; s.detail = t.said }
             }
             out.append(s)
         }
+        for index in indexes.values { index.reconcile(&out) }
+        // A database-only turn has no file whose age can move it to Recent.
+        let reported = Set(out.map(\.id))
+        for (id, var old) in activeTurns where !reported.contains(id) && now.timeIntervalSince(old.at) >= 900 {
+            old.phase = .recent
+            old.activity = nil
+            out.append(old)
+            activeTurns[id] = nil
+        }
+        for s in out where s.agent == .codex {
+            activeTurns[s.id] = s.phase == .working ? s : nil
+        }
         return out
     }
 
     /// The end of a log, read again only when it has grown.
-    private func tail(_ path: String, _ agent: Agent) -> (Date, Live.Tail)? {
-        guard let at = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date else { return nil }
+    private func tail(_ path: String, _ agent: Agent, since: Date = .distantPast) -> (Date, Live.Tail)? {
+        guard let at = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date, at >= since else { return nil }
         if let n = notes[path], n.at == at { return (at, n.tail) }
         let url = URL(fileURLWithPath: path)
         let t: Live.Tail

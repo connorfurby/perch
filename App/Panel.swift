@@ -67,7 +67,7 @@ struct Panel: View {
             .padding(.horizontal, 16).frame(height: 38)
             .glass(19)
             Spacer()
-            Button { model.mission.show(); close() } label: { RoundIcon("square.grid.2x2.fill") }
+            Button { model.mission.show() } label: { RoundIcon("square.grid.2x2.fill") }
                 .buttonStyle(.plain).glass(19, press: true).help("Mission Control  ⌘K")
                 .keyboardShortcut("k")
             if !settings && !streamer {
@@ -215,13 +215,13 @@ struct Row: View {
         if let warning = model.warnings[s.id] {
             Label(warning, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange).font(.caption)
             HStack {
-                Button("Ask for help…") { model.mission.show(.relay, folder: s.cwd, session: s); close() }
+                Button("Ask for help…") { model.mission.show(.relay, folder: s.cwd, session: s) }
                 Button("Ignore") { model.ignored.insert(s.id); model.warnings[s.id] = nil }
             }.controlSize(.small)
         }
         // Out of room here, so offer the account with the most left.
         if s.hitLimit, !s.isCloud, let a = model.byRoom.first(where: { $0.id != s.account && model.rule(s.cwd).permits($0.id) && model.room($0.id) > 5 }) {
-            Button("Continue in \(a.name)") { model.handOff(s, to: a); close() }
+            Button("Continue in \(a.name)") { model.handOff(s, to: a) }
                 .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.small)
                 .padding(.leading, 48).padding(.bottom, 8)
         }
@@ -229,10 +229,10 @@ struct Row: View {
         .contextMenu {
             Button(quiet ? "Resume Chat" : "Open Chat") { model.open(s.id); close() }
             if !s.isCloud, !s.cwd.isEmpty {
-                Button("Review Changes…") { model.mission.show(.changes, folder: s.cwd, session: s); close() }
+                Button("Review Changes…") { model.mission.show(.changes, folder: s.cwd, session: s) }
             }
             if !s.isCloud { Menu("Continue With") {
-                ForEach(model.eligible(s.cwd).filter { $0.id != s.account }) { a in Button(model.menuName(a)) { model.handOff(s, to: a); close() } }
+                ForEach(model.eligible(s.cwd).filter { $0.id != s.account }) { a in Button(model.menuName(a)) { model.handOff(s, to: a) } }
             } }
             if !s.cwd.isEmpty, !s.isCloud { Button("Show Folder") { NSWorkspace.shared.open(URL(fileURLWithPath: s.cwd)) } }
             if !quiet { Button(needs ? "Already Handled" : "Hide") { model.dismiss(s) } }
